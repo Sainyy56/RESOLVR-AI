@@ -561,3 +561,266 @@ class TestIntegration:
         # Second approval attempt
         approve2 = client.post(f'/approve/{request_id}', json={'reviewer': 'user2'})
         assert approve2.status_code == 400  # Bad request - already approved
+
+
+class TestVerifyEndpoint:
+    """Tests for the /verify endpoint."""
+
+    @pytest.fixture
+    def client(self):
+        return TestClient(app)
+
+    def _create_approve_apply(self, client, findings, repo_path="/tmp/test-repo"):
+        """Helper to create, approve, and apply a remediation request."""
+        response = client.post('/remediate', json={
+            'findings': [f.model_dump(exclude_none=True) for f in findings]
+        })
+        request_id = response.json()['request_id']
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        apply_response = client.post(f'/apply/{request_id}', json={'repo_path': repo_path})
+        return request_id, apply_response
+
+    def test_verify_nonexistent_request(self, client):
+        """Test verifying a non-existent request returns 404."""
+        verify_response = client.post('/verify/nonexistent-id', json={'repo_path': '/tmp/test'})
+        assert verify_response.status_code == 404
+
+    def test_verify_not_approved(self, client):
+        """Test verifying a non-approved request returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="verify-no-approve",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        verify_response = client.post(f'/verify/{request_id}', json={'repo_path': '/tmp/test'})
+        assert verify_response.status_code == 400
+        assert 'must be approved' in verify_response.json()['detail'].lower()
+
+    def test_verify_not_applied(self, client):
+        """Test verifying an approved but not applied request returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="verify-not-applied",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        # Approve but don't apply
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+
+        verify_response = client.post(f'/verify/{request_id}', json={'repo_path': '/tmp/test'})
+        assert verify_response.status_code == 400
+        assert 'must be applied' in verify_response.json()['detail'].lower()
+
+    def test_verify_missing_repo_path(self, client):
+        """Test verifying without repo_path returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="verify-no-repo",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        client.post(f'/apply/{request_id}', json={'repo_path': '/tmp/test'})
+
+        # Verify without repo_path
+        verify_response = client.post(f'/verify/{request_id}', json={})
+        assert verify_response.status_code == 400
+        assert 'repo_path is required' in verify_response.json()['detail'].lower()
+
+    def test_verify_invalid_repo_path(self, client):
+        """Test verifying with path traversal in repo_path returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="verify-bad-path",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        client.post(f'/apply/{request_id}', json={'repo_path': '/tmp/test'})
+
+        verify_response = client.post(
+            f'/verify/{request_id}', 
+            json={'repo_path': '/tmp/../../etc'}
+        )
+        assert verify_response.status_code == 400
+        assert 'path traversal' in verify_response.json()['detail'].lower()
+
+    def test_verify_success_with_mock(self, client):
+        """Test successful verification with mocked service."""
+        from unittest.mock import patch
+        from remediation.models import VerificationReport, VerificationResult, VerificationStatus
+        
+        finding = AccessibilityFinding(
+            finding_id="verify-success",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        client.post(f'/apply/{request_id}', json={'repo_path': '/tmp/test'})
+
+        # Mock the verification service
+        mock_report = VerificationReport(
+            request_id=request_id,
+            build_status=VerificationStatus.PASSED,
+            test_status=VerificationStatus.PASSED,
+            build_result=VerificationResult(
+                command="npm run build",
+                status=VerificationStatus.PASSED,
+                exit_code=0,
+                stdout="Build successful",
+                duration_seconds=1.0,
+            ),
+            test_result=VerificationResult(
+                command="npm test",
+                status=VerificationStatus.PASSED,
+                exit_code=0,
+                stdout="All tests passed",
+                duration_seconds=2.0,
+            ),
+            project_type="node",
+            total_duration_seconds=3.0,
+            overall_status=VerificationStatus.PASSED,
+            timestamp="2024-01-01T00:00:00Z",
+        )
+
+        with patch('remediation.app._verification_service.verify', return_value=mock_report):
+            verify_response = client.post(f'/verify/{request_id}', json={'repo_path': '/tmp/test'})
+
+        assert verify_response.status_code == 200
+        data = verify_response.json()
+        assert data['request_id'] == request_id
+        assert data['overall_status'] == 'passed'
+        assert data['build_status'] == 'passed'
+        assert data['test_status'] == 'passed'
+        assert data['project_type'] == 'node'
+        assert data['build_result']['command'] == 'npm run build'
+        assert data['test_result']['command'] == 'npm test'
+
+    def test_verify_failed_build(self, client):
+        """Test verification with failed build."""
+        from unittest.mock import patch
+        from remediation.models import VerificationReport, VerificationResult, VerificationStatus
+        
+        finding = AccessibilityFinding(
+            finding_id="verify-fail-build",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        client.post(f'/apply/{request_id}', json={'repo_path': '/tmp/test'})
+
+        mock_report = VerificationReport(
+            request_id=request_id,
+            build_status=VerificationStatus.FAILED,
+            test_status=VerificationStatus.SKIPPED,
+            build_result=VerificationResult(
+                command="npm run build",
+                status=VerificationStatus.FAILED,
+                exit_code=1,
+                stderr="Build failed: syntax error",
+                duration_seconds=1.0,
+            ),
+            test_result=None,
+            project_type="node",
+            total_duration_seconds=1.0,
+            overall_status=VerificationStatus.FAILED,
+            errors=["Build failed (exit code 1)"],
+            timestamp="2024-01-01T00:00:00Z",
+        )
+
+        with patch('remediation.app._verification_service.verify', return_value=mock_report):
+            verify_response = client.post(f'/verify/{request_id}', json={'repo_path': '/tmp/test'})
+
+        assert verify_response.status_code == 200
+        data = verify_response.json()
+        assert data['overall_status'] == 'failed'
+        assert data['build_status'] == 'failed'
+        assert len(data['errors']) > 0
+
+    def test_verify_skip_build(self, client):
+        """Test verification with run_build=false."""
+        from unittest.mock import patch
+        from remediation.models import VerificationReport, VerificationResult, VerificationStatus
+        
+        finding = AccessibilityFinding(
+            finding_id="verify-skip-build",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        client.post(f'/apply/{request_id}', json={'repo_path': '/tmp/test'})
+
+        mock_report = VerificationReport(
+            request_id=request_id,
+            build_status=VerificationStatus.SKIPPED,
+            test_status=VerificationStatus.PASSED,
+            build_result=None,
+            test_result=VerificationResult(
+                command="npm test",
+                status=VerificationStatus.PASSED,
+                exit_code=0,
+                stdout="Tests passed",
+                duration_seconds=1.0,
+            ),
+            project_type="node",
+            total_duration_seconds=1.0,
+            overall_status=VerificationStatus.PASSED,
+            timestamp="2024-01-01T00:00:00Z",
+        )
+
+        with patch('remediation.app._verification_service.verify', return_value=mock_report):
+            verify_response = client.post(
+                f'/verify/{request_id}', 
+                json={'repo_path': '/tmp/test', 'run_build': False, 'run_tests': True}
+            )
+
+        assert verify_response.status_code == 200
+        data = verify_response.json()
+        assert data['build_status'] == 'skipped'
+        assert data['test_status'] == 'passed'

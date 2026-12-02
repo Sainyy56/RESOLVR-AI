@@ -27,6 +27,9 @@ from remediation.models import (
     RejectionRequest,
     ApplyRequest,
     ApplyResponse,
+    VerifyRequest,
+    VerificationReport,
+    VerificationStatus,
 )
 from remediation.button_fixer import (
     generate_button_fix as _generate_button_fix_impl,
@@ -51,6 +54,7 @@ from remediation.generic_fixer import (
     generate_unified_diff as _generic_unified_diff,
 )
 from remediation.patch_applier import apply_patches_in_isolation, generate_patch_summary
+from remediation.verification_service import create_verification_service
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -673,3 +677,86 @@ async def apply_request(request_id: str, apply_request: Optional[ApplyRequest] =
         results=serialized_results,
         approval_record=approval,
     )
+
+
+# ============================================================================
+# Verification Endpoints
+# ============================================================================
+
+# Create verification service instance
+_verification_service = create_verification_service()
+
+
+@app.post("/verify/{request_id}", response_model=VerificationReport)
+async def verify_request(request_id: str, verify_request: VerifyRequest = None):
+    """
+    Run build and test verification for an applied remediation request.
+    
+    Verifies that applied patches don't break the project by running
+    configured build and test commands in a safe, isolated manner.
+    
+    Args:
+        request_id: ID of the remediation request
+        verify_request: Optional verification options (repo_path, run_build, run_tests)
+        
+    Returns:
+        VerificationReport with build and test results
+        
+    Raises:
+        404 Not Found: If request_id doesn't exist
+        400 Bad Request: If request is not applied or repo_path is missing
+    """
+    store = get_approval_store()
+    
+    response = store.get_response(request_id)
+    if not response:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Remediation request {request_id} not found"
+        )
+    
+    approval = store.get_approval(request_id)
+    if not approval or approval.decision != ApprovalDecision.APPROVED:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Request {request_id} must be approved before verification"
+        )
+    
+    if not approval.applied:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Request {request_id} must be applied before verification"
+        )
+    
+    # Determine repo_path
+    options = verify_request or VerifyRequest()
+    repo_path = options.repo_path
+    
+    if not repo_path:
+        # Try to get repo_path from original request
+        # For now, require explicit repo_path
+        raise HTTPException(
+            status_code=400,
+            detail="repo_path is required for verification"
+        )
+    
+    # Validate repo_path
+    if ".." in repo_path:
+        raise HTTPException(
+            status_code=400,
+            detail="Repository path cannot contain '..' (path traversal)"
+        )
+    
+    logger.info(f"Running verification for request {request_id} on {repo_path}")
+    
+    # Run verification
+    report = _verification_service.verify(
+        request_id=request_id,
+        repo_path=repo_path,
+        run_build=options.run_build,
+        run_tests=options.run_tests,
+    )
+    
+    logger.info(f"Verification completed for {request_id}: {report.overall_status}")
+    
+    return report

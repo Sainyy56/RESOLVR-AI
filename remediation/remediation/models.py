@@ -334,6 +334,22 @@ class ApplyResponse(BaseModel):
     approval_record: Optional[ApprovalRecord] = None
 
 
+class VerifyRequest(BaseModel):
+    """Request body for verification endpoint."""
+    repo_path: Optional[str] = Field(
+        default=None,
+        description="Path to the repository to verify (required if not in original request)"
+    )
+    run_build: bool = Field(
+        default=True,
+        description="Whether to run build verification"
+    )
+    run_tests: bool = Field(
+        default=True,
+        description="Whether to run test verification"
+    )
+
+
 # Backward compatibility alias
 AccessibilityFindingV1 = AccessibilityFinding
 CodeChangeV1 = CodeChange
