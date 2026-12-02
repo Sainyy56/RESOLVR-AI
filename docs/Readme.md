@@ -14,6 +14,8 @@ flowchart LR
 
 ## Run and verify locally
 
+See the [component API contracts](component-contracts.md) for the callable Scanner, Investigator input, and Remediation endpoints.
+
 Follow the [Scanner setup and live test](../scanner/Readme.md#live-scanner-to-remediation-test). The local fixture requires no model key. The optional model adapter settings are in the [Investigator guide](../investigator/Readme.md). Keep credentials in the local environment and use synthetic scan data when testing.
 
 The Scanner places each axe payload under `result`. The Investigator consumes that payload, uses the original rule ID to retrieve guidance, and builds a stable identity from scope, rule, and target. The optional analyzer receives bounded JSON evidence and returns a Pydantic-validated `Analysis`. It treats page text as untrusted. The default budget is ten analyzer invocations per run. The OpenAI adapter configures a 15-second request timeout and at most one retry. With the optional guidance tool enabled, the adapter accepts one validated guidance lookup for the current rule and makes one follow-up request. Python callers can use the separate source reader with an approved repository and file allowlist. A failed analyzer call consumes budget and the finding keeps its curated guidance.
