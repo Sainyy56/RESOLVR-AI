@@ -155,10 +155,22 @@ npx serve fixtures/
 # Then scan http://localhost:3000/test-page.html
 ```
 
+### Live Scanner-to-Remediation test
+
+Run this from the repository root with Node.js and Python 3.11+ installed.
+The test starts its own local HTTP server and stops at a pending fix proposal.
+
+```bash
+(cd scanner && npm ci && npx playwright install chromium --only-shell && npm run build)
+python3 -m venv .venv
+.venv/bin/python -m pip install pytest fastapi httpx pydantic python-multipart
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator:remediation .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_live_scanner.py
+```
+
 ## Decisions Made
 
 - **Same-origin crawl only**: Cross-origin iframes are scanned if accessible, but navigation stays same-origin
-- **axe-core from CDN**: Injected at runtime (version 4.10.3) to avoid bundling
+- **Local axe-core dependency**: The installed script is injected into the browser
 - **Networkidle wait**: Default wait condition ensures dynamic content loads
 - **No auth support**: Scanner assumes public URLs; authenticated scans need manual setup
 - **Chromium only**: Uses Playwright's bundled Chromium for consistency
