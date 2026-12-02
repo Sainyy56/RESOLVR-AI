@@ -1,6 +1,7 @@
 """Investigate axe results with a fixed, read-only evidence lookup."""
 
 import json
+import logging
 from collections.abc import Callable, Iterator
 from hashlib import sha256
 from typing import Any
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 
 from .guidance import lookup_guidance
 from .models import Analysis, AxeNode, AxeResult
+
+logger = logging.getLogger(__name__)
 
 Analyzer = Callable[[str], Analysis]
 
@@ -50,7 +53,14 @@ def investigate(
                         "reference": guidance.reference,
                         "baseline_analysis": analysis.model_dump(),
                     })
-                    analysis = Analysis.model_validate(analyzer(evidence))
+                    try:
+                        analysis = Analysis.model_validate(analyzer(evidence))
+                    except Exception as error:
+                        logger.warning(
+                            "Analyzer failed for rule %s (%s). Using curated guidance.",
+                            violation.id,
+                            type(error).__name__,
+                        )
             yield Investigation(
                 finding_id=sha256(identity.encode()).hexdigest(),
                 rule_id=violation.id,
