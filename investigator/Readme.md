@@ -191,3 +191,11 @@ guidance for its current finding. The adapter accepts at most one call with
 empty arguments and makes one follow-up request for structured analysis. Source
 inspection, grouping, and review notes remain available to Python callers only.
 The pipeline falls back to curated guidance if the adapter rejects a request.
+
+### WCAG catalog
+
+`investigator/wcag_rules.json` is the packaged guidance catalog. Each entry
+keeps a primary reference for existing consumers and a list of applicable WCAG
+references for investigation. Rules can share references, and one rule can
+point to several criteria. Related criteria support manual review and are not
+proof that the axe finding independently establishes a failure of each one.

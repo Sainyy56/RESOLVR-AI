@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,32 +19,34 @@ from remediation.models import AccessibilityFinding
 SCANNER = Path(__file__).resolve().parents[1] / "scanner"
 
 
-def test_live_save_button_remediation(tmp_path):
-    cli = SCANNER / "dist" / "cli.js"
-    assert cli.is_file(), "Build the Scanner first with npm run build."
-    output = tmp_path / "scan.json"
-    handler = partial(SimpleHTTPRequestHandler, directory=str(SCANNER / "fixtures"))
-
+@contextmanager
+def fixture_server(directory):
+    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
-            url = f"http://127.0.0.1:{server.server_port}/test-page.html"
-            process = subprocess.run(
-                [
-                    "node", str(cli), "scan", url, "--single",
-                    "--waitUntil", "domcontentloaded", "--output", str(output),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
+            yield f"http://127.0.0.1:{server.server_port}"
         finally:
             server.shutdown()
             thread.join()
 
+
+def run_scan(url, output, *args):
+    cli = SCANNER / "dist" / "cli.js"
+    assert cli.is_file(), "Build the Scanner first with npm run build."
+    process = subprocess.run(
+        ["node", str(cli), "scan", url, "--waitUntil", "domcontentloaded",
+         "--output", str(output), *args],
+        capture_output=True, text=True, timeout=60,
+    )
     assert process.returncode == 0, process.stdout + process.stderr
-    page = json.loads(output.read_text())
+    return json.loads(output.read_text())
+
+
+def test_live_save_button_remediation(tmp_path):
+    with fixture_server(SCANNER / "fixtures") as url:
+        page = run_scan(f"{url}/test-page.html", tmp_path / "scan.json", "--single")
     assert page["result"] is not None, page
     scan = AxeResult.model_validate(page["result"])
     finding = next(
@@ -69,3 +72,29 @@ def test_live_save_button_remediation(tmp_path):
     change, = proposal["changes"]
     assert change["finding_id"] == validated.finding_id
     assert 'aria-label="Save"' in change["modified_code"]
+
+
+def test_live_crawl_deduplicates_links_and_counts_failures_against_limit(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    fixture = (SCANNER / "fixtures" / "test-page.html").read_text()
+    links = (
+        '<a href="/missing.html">Missing</a>'
+        '<a href="/second.html">Second</a>'
+        '<a href="/second.html#duplicate">Duplicate</a>'
+        '<a href="/third.html">Third</a>'
+    )
+    (site / "index.html").write_text(fixture.replace("</body>", links + '<a href="/fourth.html">Fourth</a></body>'))
+    for name in ("second.html", "third.html", "fourth.html"):
+        (site / name).write_text(fixture)
+
+    with fixture_server(site) as url:
+        crawl = run_scan(f"{url}/", tmp_path / "crawl.json", "--crawl", "--maxPages", "4")
+
+    assert [page["url"].removeprefix(url) for page in crawl["pages"]] == [
+        "/", "/missing.html", "/second.html", "/third.html",
+    ]
+    assert crawl["scannedPages"] == 3
+    assert crawl["failedPages"] == 1
+    assert crawl["pages"][1]["result"] is None
+    assert "404" in crawl["pages"][1]["error"]

@@ -24,6 +24,7 @@ class Investigation(BaseModel):
     node: AxeNode
     analysis: Analysis | None
     needs_review: bool = False
+    wcag_references: tuple[str, ...] = ()
 
 
 def investigate(
@@ -52,6 +53,7 @@ def investigate(
                         "html": node.html[:4_000],
                         "failure_summary": (node.failureSummary or "")[:2_000],
                         "reference": guidance.reference,
+                        "wcag_references": guidance.wcag_references,
                         "baseline_analysis": analysis.model_dump(),
                     })
                     try:
@@ -69,6 +71,7 @@ def investigate(
                 reference=guidance.reference if guidance else None,
                 node=node,
                 analysis=analysis,
+                wcag_references=guidance.wcag_references if guidance else (),
                 needs_review=(guidance is None or len(node.target) != 1
                               or not isinstance(node.target[0], str)),
             )
