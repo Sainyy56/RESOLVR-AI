@@ -98,3 +98,30 @@ def test_live_crawl_deduplicates_links_and_counts_failures_against_limit(tmp_pat
     assert crawl["failedPages"] == 1
     assert crawl["pages"][1]["result"] is None
     assert "404" in crawl["pages"][1]["error"]
+
+
+def test_live_campusconnect_scan_matches_seeded_findings(tmp_path):
+    site = SCANNER.parent / "demo-website"
+    manifest = json.loads((site / "expected-findings.json").read_text())
+
+    with fixture_server(site) as url:
+        crawl = run_scan(
+            f"{url}/index.html", tmp_path / "campusconnect.json",
+            "--crawl", "--maxPages", "6",
+        )
+
+    assert crawl["scannedPages"] == len(manifest) == 6
+    assert crawl["failedPages"] == 0
+    assert {page["url"].removeprefix(url) for page in crawl["pages"]} == set(manifest)
+    for page in crawl["pages"]:
+        path = page["url"].removeprefix(url)
+        scan = AxeResult.model_validate(page["result"])
+        observed = {
+            (violation.id, node.target[0])
+            for violation in scan.violations for node in violation.nodes
+            if len(node.target) == 1 and isinstance(node.target[0], str)
+        }
+        missing = set(map(tuple, manifest[path]["expected"])) - observed
+        unexpected = set(map(tuple, manifest[path]["controls"])) & observed
+        assert not missing, (path, missing, observed)
+        assert not unexpected, (path, unexpected)
