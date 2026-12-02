@@ -6,11 +6,12 @@ from pydantic import BaseModel, Field, StringConstraints
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Selector = Annotated[Text, StringConstraints(max_length=500)]
+ShadowTarget = Annotated[list[Selector], Field(min_length=1, max_length=32)]
 Impact = Literal["minor", "moderate", "serious", "critical"]
 
 
 class AxeNode(BaseModel):
-    target: list[Selector | list[Selector]] = Field(min_length=1, max_length=32)
+    target: list[Selector | ShadowTarget] = Field(min_length=1, max_length=32)
     html: Annotated[Text, StringConstraints(max_length=32_000)]
     impact: Impact | None = None
     failureSummary: Annotated[str, StringConstraints(max_length=32_000)] | None = None

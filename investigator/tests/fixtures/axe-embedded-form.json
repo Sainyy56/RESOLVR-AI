@@ -1,0 +1,20 @@
+{
+  "testEngine": {"name": "axe-core", "version": "4.10.3"},
+  "url": "https://example.test/checkout",
+  "violations": [
+    {
+      "id": "label",
+      "impact": "critical",
+      "tags": ["cat.forms", "wcag2a", "wcag412"],
+      "help": "Form elements must have labels",
+      "nodes": [
+        {
+          "target": ["#checkout-frame", "#email"],
+          "html": "<input id=\"email\" type=\"email\">",
+          "impact": "critical",
+          "failureSummary": "Fix any of the following:\n  Form element does not have an implicit (wrapped) <label>\n  Form element does not have an explicit <label>"
+        }
+      ]
+    }
+  ]
+}

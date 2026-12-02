@@ -33,3 +33,31 @@ def test_unknown_rules_and_nested_targets_are_retained():
     assert unknown.rule_id == "unknown-rule"
     assert unknown.analysis is None
     assert remediation_payload(unknown) is None
+
+
+def test_budget_limits_model_calls_and_leaves_an_offline_result():
+    from investigator.models import Analysis
+
+    scan = scan_fixture()
+    nodes = scan.violations[0].nodes
+    nodes.append(nodes[0].model_copy(update={"target": ["#other"]}))
+    calls = []
+
+    def analyze(evidence):
+        calls.append(evidence)
+        return Analysis(root_cause="Model explanation", suggested_fix="Model suggestion")
+
+    first, second = investigate(scan, scope="settings", analyzer=analyze, max_model_calls=1)
+    assert len(calls) == 1
+    assert "#name-role-value" in calls[0]
+    assert first.analysis.root_cause == "Model explanation"
+    assert second.analysis.root_cause.startswith("Axe")
+
+
+def test_embedded_form_gets_guidance_without_flattening_the_target():
+    path = Path(__file__).parent / "fixtures" / "axe-embedded-form.json"
+    scan = AxeResult.model_validate_json(path.read_text())
+    result, = investigate(scan, scope="checkout")
+    assert result.issue_type == "input-label-missing"
+    assert result.node.target == ["#checkout-frame", "#email"]
+    assert remediation_payload(result) is None
