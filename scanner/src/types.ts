@@ -11,6 +11,8 @@ export interface ScanOptions {
 
 export interface CrawlOptions extends ScanOptions {
   maxPages?: number;
+  maxDepth?: number;
+  totalTimeout?: number;
   sameOrigin?: boolean;
   includePatterns?: string[];
   excludePatterns?: string[];
@@ -29,6 +31,7 @@ export interface CrawlResult {
   totalPages: number;
   scannedPages: number;
   failedPages: number;
+  timedOut: boolean;
   startTime: Date;
   endTime: Date;
 }

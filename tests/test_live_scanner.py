@@ -7,6 +7,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from time import sleep
 
 from fastapi.testclient import TestClient
 
@@ -20,8 +21,8 @@ SCANNER = Path(__file__).resolve().parents[1] / "scanner"
 
 
 @contextmanager
-def fixture_server(directory):
-    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
+def fixture_server(directory, handler=SimpleHTTPRequestHandler):
+    handler = partial(handler, directory=str(directory))
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         thread = Thread(target=server.serve_forever)
         thread.start()
@@ -32,7 +33,7 @@ def fixture_server(directory):
             thread.join()
 
 
-def run_scan(url, output, *args):
+def run_scan(url, output, *args, exit_code=0):
     cli = SCANNER / "dist" / "cli.js"
     assert cli.is_file(), "Build the Scanner first with npm run build."
     process = subprocess.run(
@@ -40,7 +41,7 @@ def run_scan(url, output, *args):
          "--output", str(output), *args],
         capture_output=True, text=True, timeout=60,
     )
-    assert process.returncode == 0, process.stdout + process.stderr
+    assert process.returncode == exit_code, process.stdout + process.stderr
     return json.loads(output.read_text())
 
 
@@ -125,3 +126,38 @@ def test_live_campusconnect_scan_matches_seeded_findings(tmp_path):
         unexpected = set(map(tuple, manifest[path]["controls"])) & observed
         assert not missing, (path, missing, observed)
         assert not unexpected, (path, unexpected)
+
+
+def test_crawl_depth_stops_before_grandchild(tmp_path):
+    (tmp_path / "index.html").write_text('<a href="child.html">Child</a>')
+    (tmp_path / "child.html").write_text('<a href="grandchild.html">Grandchild</a>')
+    (tmp_path / "grandchild.html").write_text("<p>Grandchild</p>")
+    with fixture_server(tmp_path) as url:
+        crawl = run_scan(f"{url}/index.html", tmp_path / "depth.json", "--crawl", "--maxDepth", "1")
+
+    assert [page["url"].removeprefix(url) for page in crawl["pages"]] == [
+        "/index.html", "/child.html",
+    ]
+    assert crawl["timedOut"] is False
+
+
+def test_crawl_timeout_preserves_completed_pages(tmp_path):
+    class SlowPageHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/slow.html":
+                sleep(3)
+                return
+            super().do_GET()
+
+    (tmp_path / "index.html").write_text('<a href="slow.html">Slow page</a>')
+    with fixture_server(tmp_path, SlowPageHandler) as url:
+        crawl = run_scan(
+            f"{url}/index.html", tmp_path / "timeout.json",
+            "--crawl", "--totalTimeout", "1500", exit_code=1,
+        )
+
+    assert crawl["timedOut"] is True
+    assert crawl["scannedPages"] == 1
+    assert crawl["pages"][0]["result"] is not None
+    assert crawl["pages"][1]["result"] is None
+    assert "exceeded" in crawl["pages"][1]["error"]

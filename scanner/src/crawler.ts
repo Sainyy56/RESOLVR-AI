@@ -3,7 +3,8 @@
  * Implements bounded same-origin crawl with deduplication.
  */
 
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
+import { performance } from "node:perf_hooks";
 import { URL } from "url";
 import { CrawlOptions, CrawlResult, PageScanResult, ScanOptions } from "./types.js";
 import { scanPage, createScanBrowser } from "./scanner.js";
@@ -74,39 +75,67 @@ async function extractLinks(page: Page): Promise<string[]> {
 /**
  * Scan a single page with error handling
  */
+function validateLimit(name: string, value: number, minimum: number, maximum: number): void {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new RangeError(`${name} must be an integer from ${minimum} to ${maximum}`);
+  }
+}
+
 async function scanPageSafe(
-  page: Page,
-  options: ScanOptions
-): Promise<PageScanResult> {
-  const startTime = Date.now();
-  const url = options.url || page.url();
+  context: BrowserContext,
+  options: ScanOptions,
+  discoverLinks = false,
+): Promise<{ scan: PageScanResult; links: string[] }> {
+  const start = performance.now();
+  const url = options.url;
+  const timeout = options.timeout ?? 30_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let page: Page | undefined;
+  let expired = false;
+  const scanDurationMs = () => Math.round(performance.now() - start);
 
   try {
     const target = new URL(url);
     if (!["http:", "https:"].includes(target.protocol)) {
       throw new Error("Only HTTP and HTTPS URLs can be scanned");
     }
-    const response = await page.goto(url, {
-      waitUntil: options.waitUntil ?? "networkidle",
-      timeout: options.timeout ?? 30000,
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error(`Page scan exceeded ${timeout}ms`));
+      }, timeout);
     });
-    if (response && !response.ok()) {
-      throw new Error(`Navigation returned HTTP ${response.status()}`);
-    }
-    await page.waitForLoadState("domcontentloaded", { timeout: options.timeout ?? 30000 });
-    const result = await scanPage(page, options);
-    return {
-      url,
-      result,
-      scanDurationMs: Date.now() - startTime,
-    };
+
+    return await Promise.race([deadline, (async () => {
+      page = await context.newPage();
+      if (expired) {
+        await page.close();
+        throw new Error("Page scan expired before navigation");
+      }
+      const response = await page.goto(url, {
+        waitUntil: options.waitUntil ?? "networkidle",
+        timeout: 0,
+      });
+      if (response && !response.ok()) {
+        throw new Error(`Navigation returned HTTP ${response.status()}`);
+      }
+      await page.waitForLoadState("domcontentloaded", { timeout: 0 });
+      const result = await scanPage(page, options);
+      const links = discoverLinks ? await extractLinks(page) : [];
+      return { scan: { url, result, scanDurationMs: scanDurationMs() }, links };
+    })()]);
   } catch (error) {
     return {
-      url,
-      result: null,
-      error: error instanceof Error ? error.message : String(error),
-      scanDurationMs: Date.now() - startTime,
+      scan: {
+        url, result: null,
+        error: error instanceof Error ? error.message : String(error),
+        scanDurationMs: scanDurationMs(),
+      },
+      links: [],
     };
+  } finally {
+    clearTimeout(timer);
+    await page?.close();
   }
 }
 
@@ -116,24 +145,36 @@ async function scanPageSafe(
 export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> {
   const startTime = new Date();
   const baseUrl = options.url;
-  const maxPages = options.maxPages ?? 10;
+  const maxPages = options.maxPages ?? 8;
+  const maxDepth = options.maxDepth ?? 2;
+  const totalTimeout = options.totalTimeout ?? 120_000;
+  const timeout = options.timeout ?? 30_000;
+  validateLimit("maxPages", maxPages, 1, 8);
+  validateLimit("maxDepth", maxDepth, 0, 8);
+  validateLimit("totalTimeout", totalTimeout, 1, 2_147_483_647);
+  validateLimit("timeout", timeout, 1, 2_147_483_647);
   const sameOrigin = options.sameOrigin ?? true;
   const includePatterns = options.includePatterns;
   const excludePatterns = options.excludePatterns;
 
-  const { browser, context } = await createScanBrowser();
+  const deadline = performance.now() + totalTimeout;
+  const { browser, context } = await createScanBrowser(Math.min(totalTimeout, 30_000));
 
   const visited = new Set<string>();
-  const queue: string[] = [normalizeUrl(baseUrl)];
+  const queue = [{ url: normalizeUrl(baseUrl), depth: 0 }];
   const pages: PageScanResult[] = [];
   let scannedPages = 0;
   let failedPages = 0;
+  let timedOut = false;
 
   try {
-    const page = await context.newPage();
     while (queue.length > 0 && pages.length < maxPages) {
-      const currentUrl = queue.shift()!;
-      const normalized = normalizeUrl(currentUrl);
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining < 1) {
+        timedOut = true;
+        break;
+      }
+      const { url: normalized, depth } = queue.shift()!;
 
       if (visited.has(normalized)) continue;
       if (!matchesPatterns(normalized, includePatterns, excludePatterns)) continue;
@@ -141,7 +182,10 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
 
       visited.add(normalized);
 
-      const scanResult = await scanPageSafe(page, { ...options, url: normalized });
+      const { scan: scanResult, links } = await scanPageSafe(
+        context, { ...options, url: normalized, timeout: Math.min(timeout, remaining) },
+        depth < maxDepth && pages.length + 1 < maxPages,
+      );
       pages.push(scanResult);
 
       if (scanResult.error) {
@@ -150,16 +194,20 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
         scannedPages++;
       }
 
-      // Extract links for crawling (only if we haven't hit the limit)
+      if (performance.now() >= deadline) {
+        timedOut = true;
+        break;
+      }
+
+      // Queue links only from successful pages.
       if (scanResult.result && pages.length < maxPages) {
-        const links = await extractLinks(page);
         for (const link of links) {
           if (!/^https?:\/\//i.test(link)) continue;
           const normalizedLink = normalizeUrl(link);
-          if (!visited.has(normalizedLink) && !queue.includes(normalizedLink)) {
+          if (!visited.has(normalizedLink) && !queue.some((entry) => entry.url === normalizedLink)) {
             if (matchesPatterns(normalizedLink, includePatterns, excludePatterns)) {
               if (!sameOrigin || isSameOrigin(normalizedLink, baseUrl)) {
-                queue.push(normalizedLink);
+                queue.push({ url: normalizedLink, depth: depth + 1 });
               }
             }
           }
@@ -178,6 +226,7 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
     totalPages: visited.size,
     scannedPages,
     failedPages,
+    timedOut,
     startTime,
     endTime,
   };
@@ -187,10 +236,11 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
  * Scan a single URL (convenience function)
  */
 export async function scanSingleUrl(options: ScanOptions): Promise<PageScanResult> {
+  validateLimit("timeout", options.timeout ?? 30_000, 1, 2_147_483_647);
   const { browser, context } = await createScanBrowser();
 
   try {
-    return await scanPageSafe(await context.newPage(), options);
+    return (await scanPageSafe(context, options)).scan;
   } finally {
     await browser.close();
   }

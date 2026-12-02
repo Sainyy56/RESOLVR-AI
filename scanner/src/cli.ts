@@ -15,6 +15,8 @@ interface CliOptions {
   timeout?: number;
   waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit";
   maxPages?: number;
+  maxDepth?: number;
+  totalTimeout?: number;
   sameOrigin?: boolean;
   include?: string[];
   exclude?: string[];
@@ -109,7 +111,7 @@ async function main(): Promise<void> {
           })
           .option("timeout", {
             alias: "t",
-            describe: "Page load timeout in ms",
+            describe: "Total scan time per page in ms",
             type: "number",
             default: 30000,
           })
@@ -124,7 +126,17 @@ async function main(): Promise<void> {
             alias: "m",
             describe: "Maximum pages to scan (crawl mode)",
             type: "number",
-            default: 10,
+            default: 8,
+          })
+          .option("maxDepth", {
+            describe: "Maximum link depth, with the start page at depth 0",
+            type: "number",
+            default: 2,
+          })
+          .option("totalTimeout", {
+            describe: "Total crawl budget in ms",
+            type: "number",
+            default: 120000,
           })
           .option("sameOrigin", {
             alias: "s",
@@ -169,6 +181,8 @@ async function main(): Promise<void> {
           timeout: argv.timeout as number,
           waitUntil: argv.waitUntil as any,
           maxPages: argv.maxPages as number,
+          maxDepth: argv.maxDepth,
+          totalTimeout: argv.totalTimeout,
           sameOrigin: argv.sameOrigin as boolean,
           include: argv.include as string[],
           exclude: argv.exclude as string[],
@@ -190,6 +204,8 @@ async function main(): Promise<void> {
             timeout: options.timeout,
             waitUntil: options.waitUntil,
             maxPages: options.maxPages,
+            maxDepth: options.maxDepth,
+            totalTimeout: options.totalTimeout,
             sameOrigin: options.sameOrigin,
             includePatterns: options.include,
             excludePatterns: options.exclude,
@@ -216,7 +232,7 @@ async function main(): Promise<void> {
         if (!isCrawl && (result as PageScanResult).error) {
           process.exit(1);
         }
-        if (isCrawl && (result as CrawlResult).failedPages > 0 && (result as CrawlResult).scannedPages === 0) {
+        if (isCrawl && ((result as CrawlResult).timedOut || ((result as CrawlResult).failedPages > 0 && (result as CrawlResult).scannedPages === 0))) {
           process.exit(1);
         }
       }

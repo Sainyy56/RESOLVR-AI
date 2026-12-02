@@ -28,8 +28,8 @@ export async function scanPage(page: Page, options: ScanOptions): Promise<AxeRes
   }, axeOptions);
 }
 
-export async function createScanBrowser(): Promise<{ browser: Browser; context: BrowserContext }> {
-  const browser = await chromium.launch({ chromiumSandbox: true });
+export async function createScanBrowser(timeout = 30_000): Promise<{ browser: Browser; context: BrowserContext }> {
+  const browser = await chromium.launch({ chromiumSandbox: true, timeout });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     context.setDefaultTimeout(30000);

@@ -35,7 +35,7 @@ npx tsx src/cli.ts scan https://example.com --single -o results.json
 npx tsx src/cli.ts scan https://example.com --crawl
 
 # Custom page limit
-npx tsx src/cli.ts scan https://example.com --crawl --maxPages 25
+npx tsx src/cli.ts scan https://example.com --crawl --maxPages 8
 
 # With include/exclude patterns
 npx tsx src/cli.ts scan https://example.com --crawl --include "/blog/" --exclude "/admin/"
@@ -50,9 +50,11 @@ npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
 |--------|-------|-------------|---------|
 | `--url` | | URL to scan (required) | - |
 | `--output` | `-o` | Output JSON file path | stdout |
-| `--timeout` | `-t` | Page load timeout (ms) | 30000 |
+| `--timeout` | `-t` | Per-page scan timeout (ms) | 30000 |
 | `--waitUntil` | `-w` | Wait condition: `load`, `domcontentloaded`, `networkidle`, `commit` | `networkidle` |
-| `--maxPages` | `-m` | Max pages to scan (crawl mode) | 10 |
+| `--maxPages` | `-m` | Max page attempts in crawl mode (1–8) | 8 |
+| `--maxDepth` | | Maximum link depth from the start page (0–8) | 2 |
+| `--totalTimeout` | | Crawl budget in milliseconds | 120000 |
 | `--sameOrigin` | `-s` | Restrict to same origin | `true` |
 | `--include` | `-i` | URL patterns to include (substring/regex) | [] |
 | `--exclude` | `-e` | URL patterns to exclude (substring/regex) | [] |
@@ -97,13 +99,16 @@ A single-page scan writes an envelope with `url`, `scanDurationMs`, and `result`
     { "url": "...", "result": { ... }, "scanDurationMs": 1234 },
     { "url": "...", "result": null, "error": "Navigation failed", "scanDurationMs": 0 }
   ],
-  "totalPages": 15,
-  "scannedPages": 10,
-  "failedPages": 2,
+  "totalPages": 2,
+  "scannedPages": 1,
+  "failedPages": 1,
+  "timedOut": false,
   "startTime": "2024-01-15T10:00:00.000Z",
   "endTime": "2024-01-15T10:02:30.000Z"
 }
 ```
+
+A timed-out crawl preserves completed page results, sets `timedOut` to true, and exits with status 1.
 
 ## Architecture
 
