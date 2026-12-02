@@ -199,3 +199,32 @@ keeps a primary reference for existing consumers and a list of applicable WCAG
 references for investigation. Rules can share references, and one rule can
 point to several criteria. Related criteria support manual review and are not
 proof that the axe finding independently establishes a failure of each one.
+
+### Check a live guidance tool call locally
+
+With Ollama running locally and `llama3.2:3b` installed, use the Investigator's
+optional OpenAI SDK dependency to run this from the repository root. The request
+uses synthetic evidence and stays on the Mac.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator python - <<'PY'
+import json
+from openai import OpenAI
+from investigator.openai_analysis import openai_analyzer
+
+with OpenAI(base_url="http://127.0.0.1:11434/v1", api_key="local-test") as client:
+    analyze = openai_analyzer(
+        model="llama3.2:3b", client=client, require_guidance_tool=True,
+    )
+    result = analyze(json.dumps({
+        "rule_id": "button-name",
+        "html": "<button></button>",
+        "failure_summary": "No accessible name.",
+    }))
+    print(result.model_dump_json())
+PY
+```
+
+Strict mode requires one validated tool call before accepting a structured
+`Analysis`. It raises if a model skips the tool. Regular pipeline runs continue
+to use curated guidance if model analysis fails.

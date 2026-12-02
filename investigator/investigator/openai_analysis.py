@@ -7,7 +7,6 @@ from dataclasses import asdict
 from openai import OpenAI
 
 from .guidance import lookup_guidance
-
 from .models import Analysis
 
 INSTRUCTIONS = (
@@ -30,25 +29,32 @@ GUIDANCE_TOOL = {
 
 
 def openai_analyzer(
-    *, model: str, client: OpenAI | None = None, use_guidance_tool: bool = False
+    *, model: str, client: OpenAI | None = None, use_guidance_tool: bool = False,
+    require_guidance_tool: bool = False,
 ):
     """Create an analyzer with at most one optional read-only tool call."""
+    use_guidance_tool = use_guidance_tool or require_guidance_tool
     api = (OpenAI() if client is None else client).with_options(timeout=15, max_retries=1)
 
     def analyze(evidence: str) -> Analysis:
-        response = api.responses.parse(
-            model=model,
-            instructions=INSTRUCTIONS,
-            input=evidence,
-            text_format=Analysis,
-            max_output_tokens=800,
-            store=False,
-            **(
-                {"tools": [GUIDANCE_TOOL], "parallel_tool_calls": False}
-                if use_guidance_tool else {}
-            ),
+        tool_options = {"tools": [GUIDANCE_TOOL], "parallel_tool_calls": False} if use_guidance_tool else {}
+        instructions = INSTRUCTIONS
+        initial_input = evidence
+        if require_guidance_tool:
+            tool_options["tool_choice"] = {"type": "function", "name": "retrieve_guidance"}
+            initial_input = json.dumps({"rule_id": json.loads(evidence)["rule_id"]})
+            instructions = "Call retrieve_guidance once with empty arguments for the current rule."
+        request = {
+            "model": model, "instructions": instructions, "input": initial_input,
+            "max_output_tokens": 800, "store": False, **tool_options,
+        }
+        response = (
+            api.responses.create(**request) if require_guidance_tool
+            else api.responses.parse(**request, text_format=Analysis)
         )
         calls = [item for item in response.output if item.type == "function_call"]
+        if require_guidance_tool and not calls:
+            raise ValueError("The model did not call the required guidance tool.")
         if calls:
             if not use_guidance_tool or len(calls) != 1:
                 raise ValueError("Unexpected number of evidence tool calls.")
@@ -62,11 +68,12 @@ def openai_analyzer(
                 model=model,
                 instructions=INSTRUCTIONS,
                 input=[
-                    {"role": "user", "content": evidence},
+                    {"role": "user", "content": initial_input},
                     {"type": "function_call", "call_id": call.call_id,
                      "name": call.name, "arguments": call.arguments},
                     {"type": "function_call_output", "call_id": call.call_id,
                      "output": json.dumps(asdict(guidance) if guidance else None)},
+                    *([{"role": "user", "content": evidence}] if require_guidance_tool else []),
                 ],
                 text_format=Analysis,
                 max_output_tokens=800,
