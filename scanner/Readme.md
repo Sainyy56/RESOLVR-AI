@@ -1,0 +1,172 @@
+# Resolvr Scanner
+
+The Scanner uses **Playwright** and **axe-core** to crawl web pages and detect accessibility violations. It produces JSON output compatible with the Investigator's `AxeResult` schema.
+
+## Installation
+
+```bash
+cd scanner
+npm install
+npx playwright install chromium
+```
+
+## Usage
+
+### Single Page Scan
+
+```bash
+# Build first
+npm run build
+
+# Scan a single page
+npm run scan -- --single https://example.com
+
+# Or with tsx directly (no build needed)
+npx tsx src/cli.ts scan https://example.com --single
+
+# With output file
+npx tsx src/cli.ts scan https://example.com --single -o results.json
+```
+
+### Multi-Page Crawl
+
+```bash
+# Crawl up to 10 pages (default), same-origin only
+npx tsx src/cli.ts scan https://example.com --crawl
+
+# Custom page limit
+npx tsx src/cli.ts scan https://example.com --crawl --maxPages 25
+
+# With include/exclude patterns
+npx tsx src/cli.ts scan https://example.com --crawl --include "/blog/" --exclude "/admin/"
+
+# Output to file
+npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
+```
+
+### Options
+
+| Option | Alias | Description | Default |
+|--------|-------|-------------|---------|
+| `--url` | | URL to scan (required) | - |
+| `--output` | `-o` | Output JSON file path | stdout |
+| `--timeout` | `-t` | Page load timeout (ms) | 30000 |
+| `--waitUntil` | `-w` | Wait condition: `load`, `domcontentloaded`, `networkidle`, `commit` | `networkidle` |
+| `--maxPages` | `-m` | Max pages to scan (crawl mode) | 10 |
+| `--sameOrigin` | `-s` | Restrict to same origin | `true` |
+| `--include` | `-i` | URL patterns to include (substring/regex) | [] |
+| `--exclude` | `-e` | URL patterns to exclude (substring/regex) | [] |
+| `--crawl` | `-c` | Enable multi-page crawl mode | `false` |
+| `--single` | | Force single-page scan | `false` |
+| `--verbose` | `-v` | Verbose output | `false` |
+
+## Output Format
+
+A single-page scan writes an envelope with `url`, `scanDurationMs`, and `result`. On failure, `result` is null and `error` describes the failure. On success, `result` contains the axe-core payload the Investigator accepts:
+
+```json
+{
+  "testEngine": { "name": "axe-core", "version": "4.10.3" },
+  "url": "https://example.com",
+  "violations": [
+    {
+      "id": "button-name",
+      "impact": "critical",
+      "nodes": [
+        {
+          "target": ["#save"],
+          "html": "<button id=\"save\"><svg></svg></button>",
+          "impact": "critical",
+          "failureSummary": "Element does not have inner text..."
+        }
+      ]
+    }
+  ],
+  "passes": [],
+  "incomplete": [],
+  "inapplicable": []
+}
+```
+
+### Crawl Output
+
+```json
+{
+  "baseUrl": "https://example.com",
+  "pages": [
+    { "url": "...", "result": { ... }, "scanDurationMs": 1234 },
+    { "url": "...", "result": null, "error": "Navigation failed", "scanDurationMs": 0 }
+  ],
+  "totalPages": 15,
+  "scannedPages": 10,
+  "failedPages": 2,
+  "startTime": "2024-01-15T10:00:00.000Z",
+  "endTime": "2024-01-15T10:02:30.000Z"
+}
+```
+
+## Architecture
+
+```
+src/
+├── types.ts      # TypeScript interfaces matching Investigator schema
+├── scanner.ts    # Single-page scan logic (Playwright + axe-core)
+├── crawler.ts    # Multi-page crawl with deduplication
+└── cli.ts        # Command-line interface
+```
+
+### Key Features
+
+1. **Bounded Crawl**: Configurable max pages, same-origin restriction, URL deduplication
+2. **Error Resilience**: Failed pages don't stop the crawl; errors are recorded separately
+3. **axe-core Integration**: Runs axe-core in-browser after page load
+4. **Schema Compatibility**: The Investigator reads the axe payload inside each successful scan's `result`
+5. **Frame/Shadow DOM**: Preserves nested target arrays (e.g., `["#iframe", "#element"]`)
+
+## Integration with Investigator
+
+```python
+import json
+
+from investigator.models import AxeResult
+from investigator.pipeline import investigate
+
+# Load scanner output
+with open("scan-results.json") as f:
+    page = json.load(f)
+if page["result"] is None:
+    raise RuntimeError(page["error"])
+scan = AxeResult.model_validate(page["result"])
+
+# Investigate
+for result in investigate(scan, scope="my-project/page"):
+    # ... process findings
+```
+
+For a crawl, iterate over `pages` and parse each non-null `result` separately. Use a distinct scope for each page.
+
+## Local Testing
+
+A test fixture is available at `scanner/fixtures/test-page.html`. Serve it locally:
+
+```bash
+# From scanner directory
+npx serve fixtures/
+# Then scan http://localhost:3000/test-page.html
+```
+
+## Decisions Made
+
+- **Same-origin crawl only**: Cross-origin iframes are scanned if accessible, but navigation stays same-origin
+- **axe-core from CDN**: Injected at runtime (version 4.10.3) to avoid bundling
+- **Networkidle wait**: Default wait condition ensures dynamic content loads
+- **No auth support**: Scanner assumes public URLs; authenticated scans need manual setup
+- **Chromium only**: Uses Playwright's bundled Chromium for consistency
+
+## Future Work
+
+- [ ] Authentication support (cookies, headers, login flows)
+- [ ] Parallel page scanning for faster crawls
+- [ ] Custom axe-core rule configuration
+- [ ] HTML report generation
+- [ ] CI/CD integration examples
