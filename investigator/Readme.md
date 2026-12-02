@@ -67,11 +67,10 @@ using `from investigator.openai_analysis import openai_analyzer`.
 
 The model receives a bounded excerpt of HTML and scanner evidence along with
 curated guidance. Review the scan for sensitive content before opting in. The
-investigator uses one local guidance lookup per violation and no model-controlled
-tools. It defaults to at most ten model analyses per scan, then uses curated
-offline guidance for the remaining nodes. Each model request allows at most one
-SDK retry. Model errors are raised to the caller. Run without the analyzer if you
-need an offline result after a provider failure.
+Investigator uses one local guidance lookup per violation. It defaults to ten
+model analyses per scan and uses offline guidance for the remaining nodes or
+when the analyzer fails. Each request permits one SDK retry. Enable the optional
+guidance tool for one validated tool call and one follow-up per analysis.
 
 ## Input Schema
 
@@ -186,5 +185,9 @@ file allowlist. Only pass source excerpts to a model with appropriate permission
 Manual-review notes stay with the evidence instance. Unknown rules and nested
 targets are marked `needs_review` in the Investigator result.
 
-The evidence tools are available to Python callers. The optional model adapter
-continues to receive bounded rendered evidence and does not dispatch these tools.
+Python callers can use the full read-only evidence interface. Pass
+`use_guidance_tool=True` to `openai_analyzer` to let the model request curated
+guidance for its current finding. The adapter accepts at most one call with
+empty arguments and makes one follow-up request for structured analysis. Source
+inspection, grouping, and review notes remain available to Python callers only.
+The pipeline falls back to curated guidance if the adapter rejects a request.
