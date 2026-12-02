@@ -174,3 +174,17 @@ Tests cover:
 - Model call budget enforcement
 - Nested target preservation
 - Unknown rule handling
+
+### Read-only evidence tools
+
+`investigator.evidence.Evidence` accepts investigations from one or more page
+scopes. Use finding IDs to look up a result or its DOM evidence, and axe rule IDs
+to retrieve guidance. To find related issues, supply a trusted mapping from
+finding ID to verified component identity. Matching rule IDs alone produce no
+groups. The source reader requires an approved repository and explicit relative
+file allowlist. Only pass source excerpts to a model with appropriate permission.
+Manual-review notes stay with the evidence instance. Unknown rules and nested
+targets are marked `needs_review` in the Investigator result.
+
+The evidence tools are available to Python callers. The optional model adapter
+continues to receive bounded rendered evidence and does not dispatch these tools.

@@ -23,6 +23,7 @@ class Investigation(BaseModel):
     reference: str | None
     node: AxeNode
     analysis: Analysis | None
+    needs_review: bool = False
 
 
 def investigate(
@@ -68,6 +69,8 @@ def investigate(
                 reference=guidance.reference if guidance else None,
                 node=node,
                 analysis=analysis,
+                needs_review=(guidance is None or len(node.target) != 1
+                              or not isinstance(node.target[0], str)),
             )
 
 
