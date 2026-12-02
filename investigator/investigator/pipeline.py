@@ -1,0 +1,82 @@
+"""Investigate axe results with a fixed, read-only evidence lookup."""
+
+import json
+from collections.abc import Callable, Iterator
+from hashlib import sha256
+from typing import Any
+
+from pydantic import BaseModel
+
+from .guidance import lookup_guidance
+from .models import Analysis, AxeNode, AxeResult
+
+Analyzer = Callable[[str], Analysis]
+
+
+class Investigation(BaseModel):
+    finding_id: str
+    rule_id: str
+    issue_type: str | None
+    reference: str | None
+    node: AxeNode
+    analysis: Analysis | None
+
+
+def investigate(
+    scan: AxeResult,
+    *,
+    scope: str,
+    analyzer: Analyzer | None = None,
+    max_model_calls: int = 10,
+) -> Iterator[Investigation]:
+    """Yield one result per node. Scope identifies the page within a project."""
+    if not scope.strip() or not 0 <= max_model_calls <= 100:
+        raise ValueError("Provide a page scope and a model budget between 0 and 100.")
+
+    remaining = max_model_calls
+    for violation in scan.violations:
+        guidance = lookup_guidance(violation.id)
+        for node in violation.nodes:
+            identity = json.dumps([scope, violation.id, node.target], separators=(",", ":"))
+            analysis = None
+            if guidance:
+                analysis = Analysis(root_cause=guidance.root_cause, suggested_fix=guidance.suggested_fix)
+                if analyzer is not None and remaining:
+                    remaining -= 1
+                    evidence = json.dumps({
+                        "rule_id": violation.id,
+                        "html": node.html[:4_000],
+                        "failure_summary": (node.failureSummary or "")[:2_000],
+                        "reference": guidance.reference,
+                        "baseline_analysis": analysis.model_dump(),
+                    })
+                    analysis = Analysis.model_validate(analyzer(evidence))
+            yield Investigation(
+                finding_id=sha256(identity.encode()).hexdigest(),
+                rule_id=violation.id,
+                issue_type=guidance.issue_type if guidance else None,
+                reference=guidance.reference if guidance else None,
+                node=node,
+                analysis=analysis,
+            )
+
+
+def remediation_payload(result: Investigation) -> dict[str, Any] | None:
+    """Translate a supported finding with a single CSS selector."""
+    node = result.node
+    if result.analysis is None or len(node.target) != 1 or not isinstance(node.target[0], str):
+        return None
+
+    return {
+        "finding_id": result.finding_id,
+        "issue_type": result.issue_type,
+        "element": node.target[0],
+        "html": node.html,
+        **result.analysis.model_dump(),
+        "context": {
+            "axe_rule": result.rule_id,
+            "impact": node.impact,
+            "failure_summary": node.failureSummary,
+            "guidance_url": result.reference,
+        },
+    }
