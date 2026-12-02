@@ -16,9 +16,9 @@ flowchart LR
 
 Follow the [Scanner setup and live test](../scanner/Readme.md#live-scanner-to-remediation-test). The local fixture requires no model key. The optional model adapter settings are in the [Investigator guide](../investigator/Readme.md). Keep credentials in the local environment and use synthetic scan data when testing.
 
-The Scanner places each axe payload under `result`. The Investigator consumes that payload, uses the original rule ID to retrieve guidance, and builds a stable identity from scope, rule, and target. The optional analyzer receives bounded JSON evidence and returns a Pydantic-validated `Analysis`. It treats page text as untrusted. The default budget is ten analyzer invocations per run. The OpenAI adapter configures a 15-second request timeout and at most one retry. A failed analyzer call consumes budget and the finding keeps its curated guidance.
+The Scanner places each axe payload under `result`. The Investigator consumes that payload, uses the original rule ID to retrieve guidance, and builds a stable identity from scope, rule, and target. The optional analyzer receives bounded JSON evidence and returns a Pydantic-validated `Analysis`. It treats page text as untrusted. The default budget is ten analyzer invocations per run. The OpenAI adapter configures a 15-second request timeout and at most one retry. With the optional guidance tool enabled, the adapter accepts one validated guidance lookup for the current rule and makes one follow-up request. Python callers can use the separate source reader with an approved repository and file allowlist. A failed analyzer call consumes budget and the finding keeps its curated guidance.
 
-The Remediation API accepts eligible findings at `POST /remediate` and returns proposals. The approval routes record review decisions in memory. The component test verifies a pending Save-button proposal. It ends before patch application and rescan. Shared-component grouping needs verified component identity. A matching axe rule across pages does not establish common source code.
+The Remediation API accepts eligible findings at `POST /remediate` and returns proposals. The approval routes record review decisions in memory. The component test verifies a pending Save-button proposal. It ends before patch application and rescan. Shared-component grouping needs verified component identity. The six-page CampusConnect test passes live scan findings through the Investigator and confirms that a shared identity groups the matching results across pages. It also checks that a different identity stays separate and that omitting identities yields no group. Fixture owners supply identities for this test. The Investigator leaves source location unset for findings derived from rendered HTML alone.
 
 ## WCAG review notes
 
@@ -34,7 +34,7 @@ The [WAI guide to labeling controls](https://www.w3.org/WAI/tutorials/forms/labe
 
 ## Evaluation and handoff
 
-The local run passed 173 tests across the Scanner integration, Investigator, and Remediation suites. The integration test launched Chromium, detected `button-name` on the Save control, and verified that FastAPI returned one pending proposal containing `aria-label="Save"`. The earlier local crawl also verified the page cap, fragment deduplication, and continued scanning after a page returned HTTP 404.
+The local regression suite covers Scanner integration, Investigator, and Remediation. The integration test launched Chromium, detected `button-name` on the Save control, and verified that FastAPI returned one pending proposal containing `aria-label="Save"`. The earlier local crawl also verified the page cap, fragment deduplication, and continued scanning after a page returned HTTP 404.
 
 | Mock finding | Expected investigation |
 | --- | --- |

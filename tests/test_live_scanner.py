@@ -11,6 +11,7 @@ from time import sleep
 
 from fastapi.testclient import TestClient
 
+from investigator.evidence import Evidence
 from investigator.models import AxeResult
 from investigator.pipeline import investigate, remediation_payload
 from remediation.app import app
@@ -114,6 +115,7 @@ def test_live_campusconnect_scan_matches_seeded_findings(tmp_path):
     assert crawl["scannedPages"] == len(manifest) == 6
     assert crawl["failedPages"] == 0
     assert {page["url"].removeprefix(url) for page in crawl["pages"]} == set(manifest)
+    shared_search = []
     for page in crawl["pages"]:
         path = page["url"].removeprefix(url)
         scan = AxeResult.model_validate(page["result"])
@@ -126,6 +128,30 @@ def test_live_campusconnect_scan_matches_seeded_findings(tmp_path):
         unexpected = set(map(tuple, manifest[path]["controls"])) & observed
         assert not missing, (path, missing, observed)
         assert not unexpected, (path, unexpected)
+
+        result = next(
+            finding for finding in investigate(scan, scope=path)
+            if finding.rule_id == "button-name" and finding.node.target == ["#campus-search"]
+        )
+        assert result.wcag_references
+        assert result.analysis and "accessible name" in result.analysis.root_cause.lower()
+        payload = remediation_payload(result)
+        assert payload is not None
+        assert payload.get("file_path") is None and payload.get("line_number") is None
+        shared_search.append(result)
+
+    assert len({finding.finding_id for finding in shared_search}) == 6
+    first, *peers = shared_search
+    assert Evidence(shared_search).find_related_findings(first.finding_id) == []
+
+    # Fixture owners identify this repeated control. Scanner selectors alone
+    # cannot identify the source component on a real site.
+    component_ids = {finding.finding_id: "campus-header-search" for finding in shared_search}
+    unrelated = peers[-1]
+    component_ids[unrelated.finding_id] = "separate-search"
+    evidence = Evidence(shared_search, component_ids=component_ids)
+    assert evidence.find_related_findings(first.finding_id) == peers[:-1]
+    assert evidence.find_related_findings(unrelated.finding_id) == []
 
 
 def test_crawl_depth_stops_before_grandchild(tmp_path):
