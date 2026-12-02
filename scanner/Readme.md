@@ -19,7 +19,7 @@ npx playwright install chromium
 npm run build
 
 # Scan a single page
-npm run scan -- --single https://example.com
+npm run scan -- scan https://example.com --single
 
 # Or with tsx directly (no build needed)
 npx tsx src/cli.ts scan https://example.com --single
@@ -31,7 +31,7 @@ npx tsx src/cli.ts scan https://example.com --single -o results.json
 ### Multi-Page Crawl
 
 ```bash
-# Crawl up to 10 pages (default), same-origin only
+# Crawl up to 8 page attempts (default), same-origin only
 npx tsx src/cli.ts scan https://example.com --crawl
 
 # Custom page limit
@@ -49,7 +49,7 @@ npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
 | Option | Alias | Description | Default |
 |--------|-------|-------------|---------|
 | `--url` | | URL to scan (required) | - |
-| `--output` | `-o` | Output JSON file path | stdout |
+| `--output` | `-o` | Output JSON file path | No JSON file |
 | `--timeout` | `-t` | Per-page scan timeout (ms) | 30000 |
 | `--waitUntil` | `-w` | Wait condition: `load`, `domcontentloaded`, `networkidle`, `commit` | `networkidle` |
 | `--maxPages` | `-m` | Max page attempts in crawl mode (1–8) | 8 |
@@ -61,6 +61,38 @@ npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
 | `--crawl` | `-c` | Enable multi-page crawl mode | `false` |
 | `--single` | | Force single-page scan | `false` |
 | `--verbose` | `-v` | Verbose output | `false` |
+
+## Orchestrator handoff
+
+For Node.js callers, build the Scanner and import `scan_site(config)` from
+`scanner/dist/index.js`. It always returns a crawl envelope. Set `maxPages: 1`
+for one page with the same output shape.
+
+```js
+import { scan_site } from "./scanner/dist/index.js";
+
+const scan = await scan_site({
+  url: "http://127.0.0.1:8000/index.html",
+  maxPages: 6,
+  maxDepth: 2,
+  timeout: 30_000,
+  totalTimeout: 120_000,
+});
+```
+
+The orchestrator supplies the final approved HTTP(S) URL and can narrow the
+document scope with `scopePath`. The Scanner blocks document redirects. For
+each successful page, pass `page.result` to the Investigator's `AxeResult`
+validator and use a distinct scope for that page. If `result` is null, record
+the page error. An empty `violations` array is a successful scan. A timeout
+sets `timedOut` and keeps completed results. Before any page result exists,
+startup or invalid configuration can reject the call. Job state and retry
+policy belong to the orchestrator.
+
+A Python process can use the compiled CLI instead. Start it with an argument
+list and `--output`, then read the same crawl envelope from the JSON file.
+Dates are ISO strings when serialized. See the [six-page demo and expected
+findings](../demo-website/Readme.md) for reproducible evidence.
 
 ## Output Format
 

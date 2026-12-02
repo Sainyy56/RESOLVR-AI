@@ -224,3 +224,32 @@ def test_scoped_crawl_blocks_redirects_before_contacting_destination(tmp_path):
     ]
     assert crawl["scannedPages"] == 1
     assert "HTTP redirect blocked" in crawl["pages"][1]["error"]
+
+
+def test_public_scan_site_returns_the_orchestrator_envelope():
+    entry = SCANNER / "dist" / "index.js"
+    assert entry.is_file(), "Build the Scanner first with npm run build."
+    script = """
+const { scan_site } = await import(process.argv[1]);
+const result = await scan_site({
+    url: process.argv[2], maxPages: 1, waitUntil: "domcontentloaded",
+});
+console.log(JSON.stringify(result));
+"""
+    with fixture_server(SCANNER.parent / "demo-website") as origin:
+        url = f"{origin}/index.html"
+        process = subprocess.run(
+            ["node", "--input-type=module", "-e", script, entry.as_uri(), url],
+            capture_output=True, text=True, timeout=60,
+        )
+
+    assert process.returncode == 0, process.stdout + process.stderr
+    result = json.loads(process.stdout)
+    assert result["baseUrl"] == url
+    assert result["scannedPages"] == result["totalPages"] == 1
+    assert result["failedPages"] == 0
+    assert result["timedOut"] is False
+    page, = result["pages"]
+    assert page["url"] == url
+    scan = AxeResult.model_validate(page["result"])
+    assert any(rule.id == "button-name" for rule in scan.violations)
