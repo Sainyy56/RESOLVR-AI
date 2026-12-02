@@ -311,6 +311,29 @@ class RejectionRequest(BaseModel):
     )
 
 
+class ApplyRequest(BaseModel):
+    """Request body for applying approved remediation changes."""
+    repo_path: Optional[str] = Field(
+        default=None,
+        description="Optional repository path to associate with isolated patch application"
+    )
+    dry_run: bool = Field(
+        default=False,
+        description="If true, validate and preview apply without marking the request as applied"
+    )
+
+
+class ApplyResponse(BaseModel):
+    """Response from applying approved remediation changes."""
+    request_id: str
+    applied: bool
+    dry_run: bool = False
+    success: bool
+    summary: str
+    results: list[dict] = Field(default_factory=list)
+    approval_record: Optional[ApprovalRecord] = None
+
+
 # Backward compatibility alias
 AccessibilityFindingV1 = AccessibilityFinding
 CodeChangeV1 = CodeChange
