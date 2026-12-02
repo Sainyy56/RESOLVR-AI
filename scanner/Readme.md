@@ -214,7 +214,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator:remediation .venv/bin/python -
   `--scopePath /approved` to restrict documents further. HTTP redirects are
   blocked before the browser follows them. Supply the final approved URL for
   sites that redirect. Document navigation allows GET only and service workers
-  are disabled. HTTP(S) resources routed on the scanned page must use GET, match the approved origin, and avoid redirects. The path prefix applies to document navigation. These checks cover routed HTTP(S) traffic. Use network isolation for browser traffic outside these hooks and for untrusted origins.
+  are disabled. HTTP(S) requests routed in the scan context, including the first request from a popup, must use GET, match the approved origin, and avoid redirects. The Scanner blocks WebSocket connections in that context. The path prefix applies to document navigation. These checks cover routed HTTP(S) traffic. Use network isolation for browser traffic outside these hooks and for untrusted origins.
 - **Local axe-core dependency**: The installed script is injected into the browser
 - **Networkidle wait**: Default wait condition ensures dynamic content loads
 - **No auth support**: Scanner assumes public URLs; authenticated scans need manual setup

@@ -1,4 +1,4 @@
-import type { Page } from "playwright";
+import type { BrowserContext, Route } from "playwright";
 
 export function approvedNavigation(url: URL, origin: string, prefix: string): boolean {
   if (!["http:", "https:"].includes(url.protocol) || url.origin !== origin ||
@@ -16,8 +16,8 @@ export function approvedNavigation(url: URL, origin: string, prefix: string): bo
 }
 
 export async function restrictNavigation(
-  page: Page, start: URL, pathPrefix: string | undefined, timeout: number,
-): Promise<() => string | undefined> {
+  context: BrowserContext, start: URL, pathPrefix: string | undefined, timeout: number,
+): Promise<{ blocked: () => string | undefined; dispose: () => Promise<void> }> {
   const prefix = (pathPrefix ?? "/").replace(/\/+$/, "") || "/";
   if (!prefix.startsWith("/") || /[?#%\\\\]/.test(prefix)) {
     throw new Error("Scope path must be a plain absolute URL path");
@@ -27,7 +27,7 @@ export async function restrictNavigation(
   }
 
   let blocked: string | undefined;
-  await page.route("**/*", async (route) => {
+  const handler = async (route: Route) => {
     const request = route.request();
     const isDocument = request.isNavigationRequest();
     if (request.method() !== "GET" ||
@@ -53,6 +53,7 @@ export async function restrictNavigation(
     } catch {
       await route.abort().catch(() => {});
     }
-  });
-  return () => blocked;
+  };
+  await context.route("**/*", handler);
+  return { blocked: () => blocked, dispose: () => context.unroute("**/*", handler) };
 }

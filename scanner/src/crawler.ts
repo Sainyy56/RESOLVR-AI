@@ -84,7 +84,7 @@ async function scanPageSafe(
   let page: Page | undefined;
   let expired = false;
   let waitingForSelector = false;
-  let blocked: (() => string | undefined) | undefined;
+  let navigation: Awaited<ReturnType<typeof restrictNavigation>> | undefined;
   const scanDurationMs = () => Math.round(performance.now() - start);
 
   try {
@@ -92,6 +92,7 @@ async function scanPageSafe(
     if (!["http:", "https:"].includes(target.protocol)) {
       throw new Error("Only HTTP and HTTPS URLs can be scanned");
     }
+    navigation = await restrictNavigation(context, new URL(scopeRoot), options.scopePath, timeout);
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         expired = true;
@@ -106,7 +107,6 @@ async function scanPageSafe(
         await page.close();
         throw new Error("Page scan expired before navigation");
       }
-      blocked = await restrictNavigation(page, new URL(scopeRoot), options.scopePath, timeout);
       const waitUntil = options.waitUntil ?? "networkidle";
       const response = await page.goto(url, {
         waitUntil,
@@ -146,7 +146,7 @@ async function scanPageSafe(
     return {
       scan: {
         url, result: null,
-        error: (expired ? undefined : blocked?.())
+        error: (expired ? undefined : navigation?.blocked())
           ?? (error instanceof Error ? error.message : String(error)),
         scanDurationMs: scanDurationMs(),
       },
@@ -154,7 +154,8 @@ async function scanPageSafe(
     };
   } finally {
     clearTimeout(timer);
-    await page?.close();
+    await Promise.all(context.pages().map((openPage) => openPage.close()));
+    await navigation?.dispose();
   }
 }
 

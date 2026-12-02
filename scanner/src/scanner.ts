@@ -32,6 +32,7 @@ export async function createScanBrowser(timeout = 30_000): Promise<{ browser: Br
   const browser = await chromium.launch({ chromiumSandbox: true, timeout });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
+    await context.routeWebSocket(/.*/, (socket) => socket.close());
     context.setDefaultTimeout(30000);
     context.setDefaultNavigationTimeout(30000);
     return { browser, context };

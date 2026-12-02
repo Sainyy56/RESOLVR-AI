@@ -305,7 +305,7 @@ window.addEventListener("DOMContentLoaded", () => {
     assert "waiting for ready selector: #absent" in missing["error"]
 
 
-def test_scanner_blocks_off_origin_resources_redirects_and_submissions(tmp_path):
+def test_scanner_blocks_off_origin_resources_redirects_submissions_and_sockets(tmp_path):
     external = []
     approved = []
     submissions = []
@@ -341,6 +341,11 @@ def test_scanner_blocks_off_origin_resources_redirects_and_submissions(tmp_path)
 <script>
 fetch("/send", {{method: "POST", body: "fixture"}}).catch(() => {{}});
 document.querySelector("form").submit();
+const popup = window.open("{destination}/popup.html");
+const socket = new WebSocket("ws://" + location.host + "/socket");
+socket.addEventListener("close", () => {{
+  if (popup) document.querySelector("main").dataset.requestsExercised = "true";
+}});
 </script>
 </body></html>""")
         (tmp_path / "allowed.js").write_text(
@@ -351,11 +356,12 @@ document.querySelector("form").submit();
         with fixture_server(tmp_path, ApprovedHandler) as origin:
             page = run_scan(
                 f"{origin}/index.html", tmp_path / "requests.json",
-                "--single", "--readySelector", "#allowed",
+                '--single', '--readySelector', '#allowed[data-requests-exercised="true"]',
             )
 
     assert page["result"] is not None
     assert "/allowed.js" in approved and "/asset-redirect.js" in approved
+    assert "/socket" not in approved
     assert external == []
     assert submissions == []
     assert "screenshotPath" not in page
