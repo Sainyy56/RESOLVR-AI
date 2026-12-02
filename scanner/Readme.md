@@ -55,7 +55,7 @@ npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
 | `--maxPages` | `-m` | Max page attempts in crawl mode (1–8) | 8 |
 | `--maxDepth` | | Maximum link depth from the start page (0–8) | 2 |
 | `--totalTimeout` | | Crawl budget in milliseconds | 120000 |
-| `--sameOrigin` | `-s` | Restrict to same origin | `true` |
+| `--scopePath` | | Approved path prefix within the supplied URL’s origin | `/` |
 | `--include` | `-i` | URL patterns to include (substring/regex) | [] |
 | `--exclude` | `-e` | URL patterns to exclude (substring/regex) | [] |
 | `--crawl` | `-c` | Enable multi-page crawl mode | `false` |
@@ -174,7 +174,12 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator:remediation .venv/bin/python -
 
 ## Decisions Made
 
-- **Same-origin crawl only**: Cross-origin iframes are scanned if accessible, but navigation stays same-origin
+- **Scoped document navigation**: The supplied URL approves its origin. Use
+  `--scopePath /approved` to restrict documents further. HTTP redirects are
+  blocked before the browser follows them. Supply the final approved URL for
+  sites that redirect. Document navigation allows GET only and service workers
+  are disabled. Page subresources can still make network requests. Use a trusted
+  target and network isolation if you need to restrict all browser traffic.
 - **Local axe-core dependency**: The installed script is injected into the browser
 - **Networkidle wait**: Default wait condition ensures dynamic content loads
 - **No auth support**: Scanner assumes public URLs; authenticated scans need manual setup

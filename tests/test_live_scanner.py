@@ -161,3 +161,40 @@ def test_crawl_timeout_preserves_completed_pages(tmp_path):
     assert crawl["pages"][0]["result"] is not None
     assert crawl["pages"][1]["result"] is None
     assert "exceeded" in crawl["pages"][1]["error"]
+
+
+def test_scoped_crawl_blocks_redirects_before_contacting_destination(tmp_path):
+    reached = []
+
+    class DestinationHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            reached.append(self.path)
+            super().do_GET()
+
+    with fixture_server(tmp_path, DestinationHandler) as destination:
+        class RedirectHandler(SimpleHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/approved/redirect.html":
+                    self.send_response(302)
+                    self.send_header("Location", destination + "/outside.html")
+                    self.end_headers()
+                    return
+                super().do_GET()
+
+        (tmp_path / "approved").mkdir()
+        (tmp_path / "approved" / "index.html").write_text(
+            '<a href="redirect.html">Redirect</a><a href="../outside.html">Outside path</a>'
+            f'<a href="{destination}/outside.html">Outside origin</a>'
+        )
+        with fixture_server(tmp_path, RedirectHandler) as origin:
+            crawl = run_scan(
+                origin + "/approved/index.html", tmp_path / "scope.json",
+                "--crawl", "--scopePath", "/approved",
+            )
+
+    assert reached == []
+    assert [page["url"].removeprefix(origin) for page in crawl["pages"]] == [
+        "/approved/index.html", "/approved/redirect.html",
+    ]
+    assert crawl["scannedPages"] == 1
+    assert "HTTP redirect blocked" in crawl["pages"][1]["error"]

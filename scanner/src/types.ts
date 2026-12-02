@@ -5,6 +5,7 @@ export type AxeResult = AxeResults;
 export interface ScanOptions {
   url: string;
   timeout?: number;
+  scopePath?: string;
   waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit";
   axeOptions?: RunOptions;
 }

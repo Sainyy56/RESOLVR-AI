@@ -18,6 +18,7 @@ interface CliOptions {
   maxDepth?: number;
   totalTimeout?: number;
   sameOrigin?: boolean;
+  scopePath?: string;
   include?: string[];
   exclude?: string[];
   crawl?: boolean;
@@ -138,6 +139,10 @@ async function main(): Promise<void> {
             type: "number",
             default: 120000,
           })
+          .option("scopePath", {
+            describe: "Approved URL path prefix (default: entire origin)",
+            type: "string",
+          })
           .option("sameOrigin", {
             alias: "s",
             describe: "Restrict crawl to same origin",
@@ -184,6 +189,7 @@ async function main(): Promise<void> {
           maxDepth: argv.maxDepth,
           totalTimeout: argv.totalTimeout,
           sameOrigin: argv.sameOrigin as boolean,
+          scopePath: argv.scopePath,
           include: argv.include as string[],
           exclude: argv.exclude as string[],
           crawl: argv.crawl as boolean,
@@ -203,6 +209,7 @@ async function main(): Promise<void> {
             url: options.url,
             timeout: options.timeout,
             waitUntil: options.waitUntil,
+            scopePath: options.scopePath,
             maxPages: options.maxPages,
             maxDepth: options.maxDepth,
             totalTimeout: options.totalTimeout,
@@ -217,6 +224,7 @@ async function main(): Promise<void> {
             url: options.url,
             timeout: options.timeout,
             waitUntil: options.waitUntil,
+            scopePath: options.scopePath,
           };
           result = await scanSingleUrl(scanOptions);
           printScanResult(result, options.verbose);

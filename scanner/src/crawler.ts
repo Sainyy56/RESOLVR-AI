@@ -8,6 +8,7 @@ import { performance } from "node:perf_hooks";
 import { URL } from "url";
 import { CrawlOptions, CrawlResult, PageScanResult, ScanOptions } from "./types.js";
 import { scanPage, createScanBrowser } from "./scanner.js";
+import { approvedNavigation, restrictNavigation } from "./navigation.js";
 
 /**
  * Normalize URL for deduplication - remove fragments, sort query params
@@ -23,19 +24,6 @@ function normalizeUrl(url: string): string {
     return u.toString();
   } catch {
     return url;
-  }
-}
-
-/**
- * Check if a URL is same-origin as the base URL
- */
-function isSameOrigin(url: string, baseUrl: string): boolean {
-  try {
-    const u = new URL(url);
-    const base = new URL(baseUrl);
-    return u.origin === base.origin;
-  } catch {
-    return false;
   }
 }
 
@@ -85,6 +73,7 @@ async function scanPageSafe(
   context: BrowserContext,
   options: ScanOptions,
   discoverLinks = false,
+  scopeRoot = options.url,
 ): Promise<{ scan: PageScanResult; links: string[] }> {
   const start = performance.now();
   const url = options.url;
@@ -92,6 +81,7 @@ async function scanPageSafe(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let page: Page | undefined;
   let expired = false;
+  let blocked: (() => string | undefined) | undefined;
   const scanDurationMs = () => Math.round(performance.now() - start);
 
   try {
@@ -112,6 +102,7 @@ async function scanPageSafe(
         await page.close();
         throw new Error("Page scan expired before navigation");
       }
+      blocked = await restrictNavigation(page, new URL(scopeRoot), options.scopePath, timeout);
       const response = await page.goto(url, {
         waitUntil: options.waitUntil ?? "networkidle",
         timeout: 0,
@@ -128,7 +119,7 @@ async function scanPageSafe(
     return {
       scan: {
         url, result: null,
-        error: error instanceof Error ? error.message : String(error),
+        error: blocked?.() ?? (error instanceof Error ? error.message : String(error)),
         scanDurationMs: scanDurationMs(),
       },
       links: [],
@@ -153,7 +144,14 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
   validateLimit("maxDepth", maxDepth, 0, 8);
   validateLimit("totalTimeout", totalTimeout, 1, 2_147_483_647);
   validateLimit("timeout", timeout, 1, 2_147_483_647);
-  const sameOrigin = options.sameOrigin ?? true;
+  if (options.sameOrigin === false) {
+    throw new Error("Crawl must stay on the approved origin");
+  }
+  const startURL = new URL(baseUrl);
+  const scopePath = (options.scopePath ?? "/").replace(/\/+$/, "") || "/";
+  if (!approvedNavigation(startURL, startURL.origin, scopePath)) {
+    throw new Error("Start URL is outside the approved navigation scope");
+  }
   const includePatterns = options.includePatterns;
   const excludePatterns = options.excludePatterns;
 
@@ -178,13 +176,14 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
 
       if (visited.has(normalized)) continue;
       if (!matchesPatterns(normalized, includePatterns, excludePatterns)) continue;
-      if (sameOrigin && !isSameOrigin(normalized, baseUrl)) continue;
+      if (!approvedNavigation(new URL(normalized), startURL.origin, scopePath)) continue;
 
       visited.add(normalized);
 
       const { scan: scanResult, links } = await scanPageSafe(
         context, { ...options, url: normalized, timeout: Math.min(timeout, remaining) },
         depth < maxDepth && pages.length + 1 < maxPages,
+        baseUrl,
       );
       pages.push(scanResult);
 
@@ -206,7 +205,7 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
           const normalizedLink = normalizeUrl(link);
           if (!visited.has(normalizedLink) && !queue.some((entry) => entry.url === normalizedLink)) {
             if (matchesPatterns(normalizedLink, includePatterns, excludePatterns)) {
-              if (!sameOrigin || isSameOrigin(normalizedLink, baseUrl)) {
+              if (approvedNavigation(new URL(normalizedLink), startURL.origin, scopePath)) {
                 queue.push({ url: normalizedLink, depth: depth + 1 });
               }
             }
