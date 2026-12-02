@@ -56,6 +56,8 @@ npx tsx src/cli.ts scan https://example.com --crawl -o crawl-results.json
 | `--maxDepth` | | Maximum link depth from the start page (0–8) | 2 |
 | `--totalTimeout` | | Crawl budget in milliseconds | 120000 |
 | `--scopePath` | | Approved path prefix within the supplied URL’s origin | `/` |
+| `--readySelector` | | Visible element required before the scan, within the page deadline | Optional |
+| `--screenshotDir` | | Directory for opt-in viewport PNG screenshots | Optional |
 | `--include` | `-i` | URL patterns to include (substring/regex) | [] |
 | `--exclude` | `-e` | URL patterns to exclude (substring/regex) | [] |
 | `--crawl` | `-c` | Enable multi-page crawl mode | `false` |
@@ -79,6 +81,8 @@ const scan = await scan_site({
   totalTimeout: 120_000,
 });
 ```
+
+On success, `pageState` records the scanned URL, title, viewport, load condition, and optional ready selector. The envelope’s `url` remains the requested URL. If requested, `screenshotPath` is an absolute path to a uniquely named PNG. A screenshot write failure is reported as a page error. Keep screenshots local unless approved for sharing.
 
 The orchestrator supplies the final approved HTTP(S) URL and can narrow the
 document scope with `scopePath`. The Scanner blocks document redirects. For
@@ -210,8 +214,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator:remediation .venv/bin/python -
   `--scopePath /approved` to restrict documents further. HTTP redirects are
   blocked before the browser follows them. Supply the final approved URL for
   sites that redirect. Document navigation allows GET only and service workers
-  are disabled. Page subresources can still make network requests. Use a trusted
-  target and network isolation if you need to restrict all browser traffic.
+  are disabled. HTTP(S) resources routed on the scanned page must use GET, match the approved origin, and avoid redirects. The path prefix applies to document navigation. These checks cover routed HTTP(S) traffic. Use network isolation for browser traffic outside these hooks and for untrusted origins.
 - **Local axe-core dependency**: The installed script is injected into the browser
 - **Networkidle wait**: Default wait condition ensures dynamic content loads
 - **No auth support**: Scanner assumes public URLs; authenticated scans need manual setup

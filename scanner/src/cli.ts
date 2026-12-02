@@ -19,6 +19,8 @@ interface CliOptions {
   totalTimeout?: number;
   sameOrigin?: boolean;
   scopePath?: string;
+  readySelector?: string;
+  screenshotDir?: string;
   include?: string[];
   exclude?: string[];
   crawl?: boolean;
@@ -143,6 +145,14 @@ async function main(): Promise<void> {
             describe: "Approved URL path prefix (default: entire origin)",
             type: "string",
           })
+          .option("readySelector", {
+            describe: "Wait for a visible element before scanning",
+            type: "string",
+          })
+          .option("screenshotDir", {
+            describe: "Directory for optional PNG screenshots",
+            type: "string",
+          })
           .option("sameOrigin", {
             alias: "s",
             describe: "Restrict crawl to same origin",
@@ -190,6 +200,8 @@ async function main(): Promise<void> {
           totalTimeout: argv.totalTimeout,
           sameOrigin: argv.sameOrigin as boolean,
           scopePath: argv.scopePath,
+          readySelector: argv.readySelector,
+          screenshotDir: argv.screenshotDir,
           include: argv.include as string[],
           exclude: argv.exclude as string[],
           crawl: argv.crawl as boolean,
@@ -210,6 +222,8 @@ async function main(): Promise<void> {
             timeout: options.timeout,
             waitUntil: options.waitUntil,
             scopePath: options.scopePath,
+            readySelector: options.readySelector,
+            screenshotDir: options.screenshotDir,
             maxPages: options.maxPages,
             maxDepth: options.maxDepth,
             totalTimeout: options.totalTimeout,
@@ -225,6 +239,8 @@ async function main(): Promise<void> {
             timeout: options.timeout,
             waitUntil: options.waitUntil,
             scopePath: options.scopePath,
+            readySelector: options.readySelector,
+            screenshotDir: options.screenshotDir,
           };
           result = await scanSingleUrl(scanOptions);
           printScanResult(result, options.verbose);

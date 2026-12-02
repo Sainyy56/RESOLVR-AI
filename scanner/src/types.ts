@@ -6,6 +6,8 @@ export interface ScanOptions {
   url: string;
   timeout?: number;
   scopePath?: string;
+  readySelector?: string;
+  screenshotDir?: string;
   waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit";
   axeOptions?: RunOptions;
 }
@@ -24,6 +26,14 @@ export interface PageScanResult {
   result: AxeResult | null;
   error?: string;
   scanDurationMs: number;
+  pageState?: {
+    scannedUrl: string;
+    title: string;
+    viewport: { width: number; height: number } | null;
+    waitUntil: NonNullable<ScanOptions["waitUntil"]>;
+    readySelector?: string;
+  };
+  screenshotPath?: string;
 }
 
 export interface CrawlResult {

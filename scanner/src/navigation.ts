@@ -29,13 +29,10 @@ export async function restrictNavigation(
   let blocked: string | undefined;
   await page.route("**/*", async (route) => {
     const request = route.request();
-    if (!request.isNavigationRequest()) {
-      await route.continue();
-      return;
-    }
+    const isDocument = request.isNavigationRequest();
     if (request.method() !== "GET" ||
-        !approvedNavigation(new URL(request.url()), start.origin, prefix)) {
-      blocked = "Navigation blocked by approved origin, path, or method";
+        !approvedNavigation(new URL(request.url()), start.origin, isDocument ? prefix : "/")) {
+      if (isDocument) blocked = "Navigation blocked by approved origin, path, or method";
       await route.abort();
       return;
     }
@@ -45,7 +42,7 @@ export async function restrictNavigation(
       const response = await route.fetch({ maxRedirects: 0, timeout });
       try {
         if ([301, 302, 303, 307, 308].includes(response.status()) && response.headers().location) {
-          blocked = "HTTP redirect blocked in scoped scans; use the final approved URL";
+          if (isDocument) blocked = "HTTP redirect blocked in scoped scans; use the final approved URL";
           await route.abort();
         } else {
           await route.fulfill({ response });

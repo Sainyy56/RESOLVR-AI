@@ -4,6 +4,8 @@
  */
 
 import type { BrowserContext, Page } from "playwright";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { URL } from "url";
 import { CrawlOptions, CrawlResult, PageScanResult, ScanOptions } from "./types.js";
@@ -81,6 +83,7 @@ async function scanPageSafe(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let page: Page | undefined;
   let expired = false;
+  let waitingForSelector = false;
   let blocked: (() => string | undefined) | undefined;
   const scanDurationMs = () => Math.round(performance.now() - start);
 
@@ -92,7 +95,8 @@ async function scanPageSafe(
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         expired = true;
-        reject(new Error(`Page scan exceeded ${timeout}ms`));
+        const detail = waitingForSelector ? ` waiting for ready selector: ${options.readySelector}` : "";
+        reject(new Error(`Page scan exceeded ${timeout}ms${detail}`));
       }, timeout);
     });
 
@@ -103,23 +107,47 @@ async function scanPageSafe(
         throw new Error("Page scan expired before navigation");
       }
       blocked = await restrictNavigation(page, new URL(scopeRoot), options.scopePath, timeout);
+      const waitUntil = options.waitUntil ?? "networkidle";
       const response = await page.goto(url, {
-        waitUntil: options.waitUntil ?? "networkidle",
+        waitUntil,
         timeout: 0,
       });
       if (response && !response.ok()) {
         throw new Error(`Navigation returned HTTP ${response.status()}`);
       }
       await page.waitForLoadState("domcontentloaded", { timeout: 0 });
+      if (options.readySelector) {
+        waitingForSelector = true;
+        await page.locator(options.readySelector).first().waitFor({ state: "visible", timeout: 0 });
+        waitingForSelector = false;
+      }
+      const pageState = {
+        scannedUrl: page.url(),
+        title: await page.title(),
+        viewport: page.viewportSize(),
+        waitUntil,
+        readySelector: options.readySelector,
+      };
       const result = await scanPage(page, options);
+      const screenshotPath = options.screenshotDir
+        ? resolve(options.screenshotDir, `${randomUUID()}.png`)
+        : undefined;
+      if (screenshotPath) {
+        try {
+          await page.screenshot({ path: screenshotPath, timeout: 0 });
+        } catch (error) {
+          throw new Error("Could not save page screenshot", { cause: error });
+        }
+      }
       const links = discoverLinks ? await extractLinks(page) : [];
-      return { scan: { url, result, scanDurationMs: scanDurationMs() }, links };
+      return { scan: { url, result, pageState, screenshotPath, scanDurationMs: scanDurationMs() }, links };
     })()]);
   } catch (error) {
     return {
       scan: {
         url, result: null,
-        error: blocked?.() ?? (error instanceof Error ? error.message : String(error)),
+        error: (expired ? undefined : blocked?.())
+          ?? (error instanceof Error ? error.message : String(error)),
         scanDurationMs: scanDurationMs(),
       },
       links: [],

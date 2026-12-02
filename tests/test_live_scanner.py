@@ -253,3 +253,109 @@ console.log(JSON.stringify(result));
     assert page["url"] == url
     scan = AxeResult.model_validate(page["result"])
     assert any(rule.id == "button-name" for rule in scan.violations)
+
+
+def test_react_ready_selector_and_screenshot(tmp_path):
+    from shutil import copyfile
+
+    for package in ("react", "react-dom"):
+        filename = f"{package}.production.min.js"
+        copyfile(SCANNER / "node_modules" / package / "umd" / filename, tmp_path / filename)
+    (tmp_path / "index.html").write_text("""<!doctype html>
+<html lang="en"><head><title>Delayed React fixture</title></head><body>
+<main id="root"></main>
+<script src="react.production.min.js"></script>
+<script src="react-dom.production.min.js"></script>
+<script>
+const root = ReactDOM.createRoot(document.querySelector("#root"));
+window.addEventListener("DOMContentLoaded", () => {
+  setTimeout(() => root.render(React.createElement("button", { id: "react-save" })), 250);
+});
+</script></body></html>""")
+    screenshots = tmp_path / "screenshots"
+
+    with fixture_server(tmp_path) as origin:
+        url = f"{origin}/index.html"
+        page = run_scan(
+            url, tmp_path / "react.json", "--single", "--readySelector", "#react-save",
+            "--screenshotDir", str(screenshots),
+        )
+        missing = run_scan(
+            url, tmp_path / "missing-ready.json",
+            "--single", "--readySelector", "#absent", "--timeout", "2000", exit_code=1,
+        )
+
+    assert page["pageState"] == {
+        "scannedUrl": url,
+        "title": "Delayed React fixture",
+        "viewport": {"width": 1280, "height": 720},
+        "waitUntil": "domcontentloaded",
+        "readySelector": "#react-save",
+    }
+    assert page["url"] == url
+    scan = AxeResult.model_validate(page["result"])
+    assert any(
+        rule.id == "button-name" and any(node.target == ["#react-save"] for node in rule.nodes)
+        for rule in scan.violations
+    )
+    png = Path(page["screenshotPath"])
+    assert png.parent == screenshots
+    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert missing["result"] is None
+    assert "waiting for ready selector: #absent" in missing["error"]
+
+
+def test_scanner_blocks_off_origin_resources_redirects_and_submissions(tmp_path):
+    external = []
+    approved = []
+    submissions = []
+
+    class ExternalHandler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            external.append(self.path)
+            super().do_GET()
+
+    with fixture_server(tmp_path, ExternalHandler) as destination:
+        class ApprovedHandler(SimpleHTTPRequestHandler):
+            def do_GET(self):
+                approved.append(self.path)
+                if self.path == "/asset-redirect.js":
+                    self.send_response(302)
+                    self.send_header("Location", destination + "/redirected.js")
+                    self.end_headers()
+                    return
+                super().do_GET()
+
+            def do_POST(self):
+                submissions.append(self.path)
+                self.send_response(204)
+                self.end_headers()
+
+        (tmp_path / "index.html").write_text(f"""<!doctype html>
+<html lang="en"><head><title>Request policy</title></head><body>
+<script src="/allowed.js"></script>
+<script src="{destination}/direct.js"></script>
+<script src="/asset-redirect.js"></script>
+<main>Scanner request policy fixture</main><form action="/submit" method="post" target="submission"></form>
+<iframe name="submission" title="Submission"></iframe>
+<script>
+fetch("/send", {{method: "POST", body: "fixture"}}).catch(() => {{}});
+document.querySelector("form").submit();
+</script>
+</body></html>""")
+        (tmp_path / "allowed.js").write_text(
+            'document.addEventListener("DOMContentLoaded", () => {'
+            'document.querySelector("main").id = "allowed"; });'
+        )
+
+        with fixture_server(tmp_path, ApprovedHandler) as origin:
+            page = run_scan(
+                f"{origin}/index.html", tmp_path / "requests.json",
+                "--single", "--readySelector", "#allowed",
+            )
+
+    assert page["result"] is not None
+    assert "/allowed.js" in approved and "/asset-redirect.js" in approved
+    assert external == []
+    assert submissions == []
+    assert "screenshotPath" not in page
