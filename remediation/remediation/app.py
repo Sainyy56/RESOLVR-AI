@@ -25,6 +25,8 @@ from remediation.models import (
     RemediationStatus,
     ApprovalRequest,
     RejectionRequest,
+    ApplyRequest,
+    ApplyResponse,
 )
 from remediation.button_fixer import (
     generate_button_fix as _generate_button_fix_impl,
@@ -35,14 +37,20 @@ from remediation.input_fixer import (
     generate_unified_diff as _input_unified_diff,
 )
 from remediation.approval_store import get_approval_store
-from remediation.button_fixer import (
-    generate_button_fix as _generate_button_fix_impl,
-    generate_unified_diff as _button_unified_diff,
+from remediation.image_fixer import (
+    generate_image_fix as _generate_image_fix_impl,
+    generate_unified_diff as _image_unified_diff,
 )
-from remediation.input_fixer import (
-    generate_input_fix as _generate_input_fix_impl,
-    generate_unified_diff as _input_unified_diff,
+from remediation.link_fixer import (
+    generate_link_fix as _generate_link_fix_impl,
+    generate_unified_diff as _link_unified_diff,
 )
+from remediation.generic_fixer import (
+    generate_heading_fix as _generate_heading_fix_impl,
+    generate_contrast_fix as _generate_contrast_fix_impl,
+    generate_unified_diff as _generic_unified_diff,
+)
+from remediation.patch_applier import apply_patches_in_isolation, generate_patch_summary
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -284,74 +292,145 @@ def generate_fix_for_finding(finding: AccessibilityFinding):
     """
     Generate a code fix for a single accessibility finding.
 
-    This is a simple implementation for Milestone 1.
-    In later milestones, this will be expanded to handle more issue types.
+    Dispatches to the appropriate fixer based on issue type.
     """
-    # Simple fix generation logic based on issue type
-    if finding.issue_type.value == "button-name-missing":
-        return _generate_button_name_fix(finding)
-    elif finding.issue_type.value == "input-label-missing":
-        return _generate_input_label_fix(finding)
+    issue = finding.issue_type.value
 
-    # Not implemented for other issue types yet
+    if issue == IssueType.BUTTON_NAME_MISSING.value:
+        return _generate_button_name_fix(finding)
+    if issue == IssueType.INPUT_LABEL_MISSING.value:
+        return _generate_input_label_fix(finding)
+    if issue == IssueType.IMAGE_ALT_MISSING.value:
+        return _generate_image_alt_fix(finding)
+    if issue == IssueType.LINK_NAME_MISSING.value:
+        return _generate_link_name_fix(finding)
+    if issue == IssueType.FORM_INPUT_EMPTY.value:
+        return _generate_form_input_empty_fix(finding)
+    if issue == IssueType.HEADING_IMPROPER.value:
+        return _generate_heading_fix(finding)
+    if issue == IssueType.CONTRAST_INSUFFICIENT.value:
+        return _generate_contrast_fix(finding)
+
     return None
 
 
-def _generate_button_name_fix(finding: AccessibilityFinding) -> CodeChange:
-    """Generate a fix for missing button accessible name.
+def _build_code_change(
+    finding: AccessibilityFinding,
+    fix,
+    diff_func,
+    change_type: ChangeType,
+    explanation_attr: str = "explanation",
+):
+    """Build a CodeChange from a fixer result if it represents a real change."""
+    original = getattr(fix, "original_html", finding.html)
+    fixed = getattr(fix, "fixed_html", original)
+    if fixed == original:
+        return None
 
-    Uses the button_fixer module to intelligently generate aria-label
-    based on button context (type, id, class, parent form, etc.).
-    """
-    html = finding.html
-
-    # Use the button fixer module to generate an intelligent fix
-    fix = _generate_button_fix_impl(html)
-
-    # Generate unified diff for the change
-    diff = _button_unified_diff(
-        fix.original_html,
-        fix.fixed_html,
-        file_path=finding.file_path or "index.html"
-    )
-
+    diff = diff_func(original, fixed, file_path=finding.file_path or "index.html")
+    explanation = getattr(fix, explanation_attr, None) or "Applied accessibility remediation"
     return CodeChange(
         finding_id=finding.finding_id,
         file_path=finding.file_path or "unknown",
-        original_code=fix.original_html,
-        modified_code=fix.fixed_html,
-        diff=diff.rstrip('\n'),  # Remove trailing newline if present
-        change_type=ChangeType.ADD_ARIA_LABEL,
-        explanation=fix.explanation,
+        original_code=original,
+        modified_code=fixed,
+        diff=diff.rstrip("\n"),
+        change_type=change_type,
+        explanation=explanation,
     )
 
 
-def _generate_input_label_fix(finding: AccessibilityFinding) -> CodeChange:
-    """Generate a fix for missing input label.
+def _generate_button_name_fix(finding: AccessibilityFinding):
+    """Generate a fix for missing button accessible name."""
+    fix = _generate_button_fix_impl(finding.html)
+    return _build_code_change(
+        finding,
+        fix,
+        _button_unified_diff,
+        ChangeType.ADD_ARIA_LABEL,
+    )
 
-    Uses the input_fixer module to intelligently generate aria-label
-    based on input context (type, id, placeholder, etc.).
+
+def _generate_input_label_fix(finding: AccessibilityFinding):
+    """Generate a fix for missing input label."""
+    fix = _generate_input_fix_impl(finding.html)
+    return _build_code_change(
+        finding,
+        fix,
+        _input_unified_diff,
+        ChangeType.ADD_ARIA_LABEL,
+    )
+
+
+def _generate_image_alt_fix(finding: AccessibilityFinding):
+    """Generate a fix for missing image alt text."""
+    fix = _generate_image_fix_impl(finding.html)
+    change_type = getattr(fix, "change_type", ChangeType.ADD_ALT_ATTRIBUTE)
+    return _build_code_change(
+        finding,
+        fix,
+        _image_unified_diff,
+        change_type,
+    )
+
+
+def _generate_link_name_fix(finding: AccessibilityFinding):
+    """Generate a fix for missing link accessible name."""
+    fix = _generate_link_fix_impl(finding.html)
+    change_type = getattr(fix, "change_type", ChangeType.ADD_ACCESSIBLE_NAME)
+    return _build_code_change(
+        finding,
+        fix,
+        _link_unified_diff,
+        change_type,
+    )
+
+
+def _generate_form_input_empty_fix(finding: AccessibilityFinding):
+    """Generate a fix for empty/unlabeled form inputs.
+
+    Falls back to input label remediation which is a safe default for
+    form controls missing accessible naming/value context.
     """
-    html = finding.html
+    fix = _generate_input_fix_impl(finding.html)
+    change = _build_code_change(
+        finding,
+        fix,
+        _input_unified_diff,
+        ChangeType.ADD_ARIA_LABEL,
+    )
+    if change:
+        return change
 
-    # Use the input fixer module to generate an intelligent fix
-    fix = _generate_input_fix_impl(html)
+    # If no direct input/select/textarea fix was possible, try button-like controls
+    return _generate_button_name_fix(finding)
 
-    # Generate unified diff for the change
-    diff = _input_unified_diff(
-        fix.original_html,
-        fix.fixed_html,
-        file_path=finding.file_path or "index.html"
+
+def _generate_heading_fix(finding: AccessibilityFinding):
+    """Generate a fix for improper heading structure."""
+    fix = _generate_heading_fix_impl(finding.html, finding.context, finding.suggested_fix)
+    if not fix:
+        return None
+    change_type = getattr(fix, "change_type", ChangeType.FIX_HEADING_LEVEL)
+    return _build_code_change(
+        finding,
+        fix,
+        _generic_unified_diff,
+        change_type,
     )
 
-    return CodeChange(
-        finding_id=finding.finding_id,
-        file_path=finding.file_path or "unknown",
-        original_code=fix.original_html,
-        modified_code=fix.fixed_html,
-        diff=diff.rstrip('\n'),  # Remove trailing newline if present
-        change_type=ChangeType.ADD_ARIA_LABEL,
-        explanation=fix.explanation,
+
+def _generate_contrast_fix(finding: AccessibilityFinding):
+    """Generate a fix for insufficient color contrast."""
+    fix = _generate_contrast_fix_impl(finding.html, finding.context, finding.suggested_fix)
+    if not fix:
+        return None
+    change_type = getattr(fix, "change_type", ChangeType.ADD_CONTRAST_STYLES)
+    return _build_code_change(
+        finding,
+        fix,
+        _generic_unified_diff,
+        change_type,
     )
 
 
@@ -515,3 +594,82 @@ async def list_pending_requests():
     """
     store = get_approval_store()
     return store.get_pending_requests()
+
+
+@app.post("/apply/{request_id}", response_model=ApplyResponse)
+async def apply_request(request_id: str, apply_request: Optional[ApplyRequest] = None):
+    """
+    Apply approved remediation changes in a safe isolated environment.
+
+    Uses the approval store to determine which changes are approved for the
+    given request, applies them via the patch applier, and marks the request
+    as applied when successful (unless dry_run is true).
+
+    Args:
+        request_id: ID of the remediation request
+        apply_request: Optional apply options (repo_path, dry_run)
+
+    Returns:
+        ApplyResponse with per-change results and summary
+
+    Raises:
+        404 Not Found: If request_id doesn't exist
+        400 Bad Request: If request is not approved or has no changes to apply
+    """
+    store = get_approval_store()
+
+    response = store.get_response(request_id)
+    if not response:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Remediation request {request_id} not found"
+        )
+
+    approval = store.get_approval(request_id)
+    if not approval or approval.decision != ApprovalDecision.APPROVED:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Request {request_id} must be approved before applying changes"
+        )
+
+    changes = store.get_changes_to_apply(request_id)
+    if not changes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No approved changes to apply for request {request_id}"
+        )
+
+    options = apply_request or ApplyRequest()
+    success, results = apply_patches_in_isolation(changes, repo_path=options.repo_path)
+
+    summary = generate_patch_summary(changes)
+    if options.dry_run:
+        summary = f"[DRY RUN] {summary}"
+    elif success:
+        store.mark_applied(request_id)
+
+    # Refresh approval record after potential update
+    approval = store.get_approval(request_id)
+
+    serialized_results = [
+        {
+            "success": r.success,
+            "file_path": r.file_path,
+            "original_hash": r.original_hash,
+            "modified_hash": r.modified_hash,
+            "changes_applied": r.changes_applied,
+            "backup_path": r.backup_path,
+            "error_message": r.error_message,
+        }
+        for r in results
+    ]
+
+    return ApplyResponse(
+        request_id=request_id,
+        applied=bool(approval and approval.applied),
+        dry_run=options.dry_run,
+        success=success,
+        summary=summary,
+        results=serialized_results,
+        approval_record=approval,
+    )
