@@ -248,6 +248,169 @@ class TestPartialApproval:
         assert 'reject-1' in record['rejected_changes']
 
 
+class TestApplyEndpoint:
+    """Tests for the /apply endpoint."""
+
+    @pytest.fixture
+    def client(self):
+        return TestClient(app)
+
+    def _create_and_approve(self, client, findings):
+        """Helper to create remediation request and approve it."""
+        response = client.post('/remediate', json={
+            'findings': [f.model_dump(exclude_none=True) for f in findings]
+        })
+        request_id = response.json()['request_id']
+        client.post(f'/approve/{request_id}', json={'reviewer': 'test-user'})
+        return request_id
+
+    def test_apply_approved_request(self, client):
+        """Test applying an approved remediation request."""
+        findings = [
+            AccessibilityFinding(
+                finding_id="apply-1",
+                issue_type=IssueType.BUTTON_NAME_MISSING,
+                element="#submit-btn",
+                html='<button id="submit-btn"></button>',
+                root_cause="No accessible name",
+                file_path="/project/src/index.html",
+            ),
+        ]
+        request_id = self._create_and_approve(client, findings)
+
+        # Apply the changes
+        apply_response = client.post(f'/apply/{request_id}', json={})
+
+        assert apply_response.status_code == 200
+        data = apply_response.json()
+        assert data['request_id'] == request_id
+        assert data['success'] is True
+        assert data['applied'] is True
+        assert data['dry_run'] is False
+        assert len(data['results']) == 1
+        assert data['results'][0]['success'] is True
+
+    def test_apply_dry_run(self, client):
+        """Test dry-run apply does not mark as applied."""
+        findings = [
+            AccessibilityFinding(
+                finding_id="apply-dry-1",
+                issue_type=IssueType.BUTTON_NAME_MISSING,
+                element="#btn",
+                html='<button id="btn"></button>',
+                root_cause="No name",
+                file_path="/project/src/index.html",
+            ),
+        ]
+        request_id = self._create_and_approve(client, findings)
+
+        # Dry run apply
+        apply_response = client.post(f'/apply/{request_id}', json={'dry_run': True})
+
+        assert apply_response.status_code == 200
+        data = apply_response.json()
+        assert data['success'] is True
+        assert data['dry_run'] is True
+        assert data['applied'] is False
+        assert '[DRY RUN]' in data['summary']
+
+        # Verify status still shows approved, not applied
+        status = client.get(f'/status/{request_id}')
+        assert status.json()['status'] == 'approved'
+
+    def test_apply_not_approved(self, client):
+        """Test that applying a non-approved request returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="apply-no-approve",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        # Try to apply without approval
+        apply_response = client.post(f'/apply/{request_id}', json={})
+
+        assert apply_response.status_code == 400
+        assert 'must be approved' in apply_response.json()['detail'].lower()
+
+    def test_apply_nonexistent_request(self, client):
+        """Test that applying a non-existent request returns 404."""
+        apply_response = client.post('/apply/nonexistent-id', json={})
+        assert apply_response.status_code == 404
+
+    def test_apply_rejected_request(self, client):
+        """Test that applying a rejected request returns 400."""
+        finding = AccessibilityFinding(
+            finding_id="apply-rejected",
+            issue_type=IssueType.BUTTON_NAME_MISSING,
+            element="#btn",
+            html='<button id="btn"></button>',
+            root_cause="No name",
+        )
+        response = client.post('/remediate', json={
+            'findings': [finding.model_dump(exclude_none=True)]
+        })
+        request_id = response.json()['request_id']
+
+        # Reject the request
+        client.post(f'/reject/{request_id}', json={'reviewer': 'test-user'})
+
+        # Try to apply
+        apply_response = client.post(f'/apply/{request_id}', json={})
+
+        assert apply_response.status_code == 400
+        assert 'must be approved' in apply_response.json()['detail'].lower()
+
+    def test_apply_partial_approval(self, client):
+        """Test that only approved changes are applied."""
+        findings = [
+            AccessibilityFinding(
+                finding_id="partial-apply-1",
+                issue_type=IssueType.BUTTON_NAME_MISSING,
+                element="#btn1",
+                html='<button id="btn1"></button>',
+                root_cause="No name",
+                file_path="/project/src/index.html",
+            ),
+            AccessibilityFinding(
+                finding_id="partial-apply-2",
+                issue_type=IssueType.INPUT_LABEL_MISSING,
+                element="#input1",
+                html='<input id="input1">',
+                root_cause="No label",
+                file_path="/project/src/form.html",
+            ),
+        ]
+        response = client.post('/remediate', json={
+            'findings': [f.model_dump(exclude_none=True) for f in findings]
+        })
+        request_id = response.json()['request_id']
+
+        # Approve only the first change
+        client.post(
+            f'/approve/{request_id}',
+            json={'reviewer': 'test-user', 'approved_changes': ['partial-apply-1']}
+        )
+
+        # Apply
+        apply_response = client.post(f'/apply/{request_id}', json={})
+
+        assert apply_response.status_code == 200
+        data = apply_response.json()
+        assert data['success'] is True
+        # Only 1 change should be applied (the approved one)
+        assert len(data['results']) == 1
+        # In isolation mode, file_path is the isolated temp path, not original
+        # Verify the change was applied successfully
+        assert data['results'][0]['success'] is True
+        assert data['results'][0]['changes_applied'] == 1
+
+
 class TestApprovalStore:
     """Tests for the ApprovalStore class directly."""
 
