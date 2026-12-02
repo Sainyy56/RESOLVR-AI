@@ -1,0 +1,28 @@
+{
+  "testEngine": {"name": "axe-core", "version": "4.10.3"},
+  "url": "https://example.test/settings",
+  "passes": [],
+  "incomplete": [],
+  "inapplicable": [],
+  "violations": [
+    {
+      "id": "button-name",
+      "impact": "critical",
+      "tags": ["cat.name-role-value", "wcag2a", "wcag412"],
+      "description": "Ensure buttons have discernible text",
+      "help": "Buttons must have discernible text",
+      "helpUrl": "https://dequeuniversity.com/rules/axe/4.10/button-name",
+      "nodes": [
+        {
+          "target": ["#save"],
+          "html": "<button id=\"save\"><svg aria-hidden=\"true\"></svg></button>",
+          "impact": "critical",
+          "any": [{"id": "button-has-visible-text", "impact": "critical", "message": "Element does not have inner text that is visible to screen readers", "data": null, "relatedNodes": []}],
+          "all": [],
+          "none": [],
+          "failureSummary": "Fix any of the following:\n  Element does not have inner text that is visible to screen readers"
+        }
+      ]
+    }
+  ]
+}

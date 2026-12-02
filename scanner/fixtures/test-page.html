@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resolvr Test Page - Accessibility Issues</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+        .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; margin: 1rem 0; }
+        .issue { background: #fff5f5; border-color: #fc8181; }
+        .pass { background: #f0fff4; border-color: #68d391; }
+        button { padding: 0.5rem 1rem; margin: 0.5rem; cursor: pointer; }
+        input { padding: 0.5rem; margin: 0.5rem; border: 1px solid #ccc; border-radius: 4px; }
+        label { display: block; margin: 0.5rem 0 0.25rem; font-weight: 500; }
+    </style>
+</head>
+<body>
+    <h1>Resolvr Test Page</h1>
+    <p>This page contains intentional accessibility violations for testing.</p>
+
+    <!-- Issue 1: Button with no accessible name -->
+    <div class="card issue">
+        <h2>Issue 1: Button with no accessible name (button-name)</h2>
+        <p>This icon-only button has no text, aria-label, or aria-labelledby.</p>
+        <button id="save">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+            </svg>
+        </button>
+        <button id="save-labeled">Save with label</button>
+    </div>
+
+    <!-- Issue 2: Input without label -->
+    <div class="card issue">
+        <h2>Issue 2: Form input without label (label)</h2>
+        <p>This email input has no associated label element.</p>
+        <input type="email" id="email" placeholder="Enter your email">
+        <div class="pass">
+            <p>Properly labeled input:</p>
+            <label for="email-proper">Email address</label>
+            <input type="email" id="email-proper" placeholder="Enter your email">
+        </div>
+    </div>
+
+    <!-- Issue 3: Image without alt -->
+    <div class="card issue">
+        <h2>Issue 3: Image without alt text (image-alt)</h2>
+        <p>This decorative image is missing an alt attribute.</p>
+        <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='40' fill='%23ccc'/%3E%3C/svg%3E" width="100" height="100">
+        <div class="pass">
+            <p>Properly alt-tagged image:</p>
+            <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='40' fill='%2368d391'/%3E%3C/svg%3E" alt="Green checkmark indicating success" width="100" height="100">
+        </div>
+    </div>
+
+    <!-- Issue 4: Link without accessible name -->
+    <div class="card issue">
+        <h2>Issue 4: Link without accessible name (link-name)</h2>
+        <p>This link contains only an icon with no text alternative.</p>
+        <a href="#settings" id="settings-link" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+        </a>
+        <a href="#settings" id="settings-link-proper">Settings (properly named)</a>
+    </div>
+
+    <!-- Issue 5: Heading order -->
+    <div class="card issue">
+        <h2>Issue 5: Improper heading order (heading-order)</h2>
+        <p>Heading jumps from h2 to h4, skipping h3.</p>
+        <h4>This is an h4 that should be an h3</h4>
+        <p>Content under the skipped heading.</p>
+    </div>
+
+    <!-- Issue 6: Color contrast -->
+    <div class="card issue">
+        <h2>Issue 6: Insufficient color contrast (color-contrast)</h2>
+        <p style="color: #999; background-color: #eee; padding: 1rem;">
+            This light gray text on light gray background has insufficient contrast.
+        </p>
+        <div class="pass">
+            <p style="color: #333; background-color: #fff; padding: 1rem;">
+                This dark text on white background has sufficient contrast.
+            </p>
+        </div>
+    </div>
+
+    <nav>
+        <h2>Navigation</h2>
+        <ul>
+            <li><a href="#home">Home</a></li>
+            <li><a href="#about">About</a></li>
+            <li><a href="#contact">Contact</a></li>
+        </ul>
+    </nav>
+</body>
+</html>
