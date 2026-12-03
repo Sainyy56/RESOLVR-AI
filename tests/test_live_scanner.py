@@ -1,13 +1,18 @@
 """Verify the compiled Scanner through the Remediation proposal endpoint."""
 
 import json
+import os
+import socket
 import subprocess
-from contextlib import contextmanager
+import sys
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from time import sleep
+from urllib.error import URLError
+from urllib.request import urlopen
 
 from fastapi.testclient import TestClient
 
@@ -422,3 +427,60 @@ def test_approved_button_patch_clears_finding_on_static_preview(tmp_path):
         for node in rule.nodes
     )
     assert source_file.read_text() == document
+
+
+def test_dashboard_approved_demo_preview(tmp_path):
+    root = SCANNER.parent
+    demo = root / "demo-website"
+    original = (demo / "index.html").read_bytes()
+    port_file = tmp_path / "backend-port"
+    with fixture_server(demo) as origin, ExitStack() as services:
+        listener = services.enter_context(socket.socket())
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        remediation_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        env = dict(
+            os.environ,
+            PYTHONPATH=str(root / "remediation"),
+            PYTHONDONTWRITEBYTECODE="1",
+            RESOLVR_SCAN_ORIGIN=origin,
+            RESOLVR_PYTHON=sys.executable,
+            RESOLVR_DB_PATH=str(tmp_path / "test.sqlite"),
+            RESOLVR_DEMO_PREVIEW="1",
+            REMEDIATION_SERVICE_URL=remediation_url,
+        )
+
+        def start(args, **kwargs):
+            process = services.enter_context(subprocess.Popen(args, cwd=root, env=env, **kwargs))
+            services.callback(process.terminate)
+            return process
+
+        api = start(
+            [sys.executable, "-m", "uvicorn", "remediation.app:app", "--fd", str(listener.fileno())],
+            pass_fds=(listener.fileno(),),
+        )
+        backend = start([
+            "node", "-e",
+            "const server = require('./backend/server').listen(0, '127.0.0.1', () => "
+            "require('node:fs').writeFileSync(process.argv[1], String(server.address().port)));",
+            str(port_file),
+        ])
+
+        for _ in range(100):
+            assert api.poll() is None and backend.poll() is None, "A test service exited during startup."
+            if port_file.exists() and (port := port_file.read_text()):
+                try:
+                    with urlopen(remediation_url + "/openapi.json", timeout=0.25):
+                        break
+                except (URLError, TimeoutError):
+                    pass
+            sleep(0.1)
+        else:
+            raise AssertionError("Dashboard test services did not start in time.")
+
+        subprocess.run(
+            ["node", str(root / "tests" / "dashboard-preview.cjs"), origin, f"http://127.0.0.1:{port}"],
+            cwd=root, check=True, timeout=200,
+        )
+
+    assert (demo / "index.html").read_bytes() == original
