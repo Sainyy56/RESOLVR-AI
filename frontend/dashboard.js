@@ -9,6 +9,67 @@ async function json(path, options) {
   return result;
 }
 
+function post(path, body) {
+  return json(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+function addProposalControls(item, finding, scanId) {
+  const propose = document.createElement('button');
+  propose.type = 'button';
+  propose.textContent = 'Generate fix proposal';
+  const reviewStatus = document.createElement('p');
+  reviewStatus.setAttribute('role', 'status');
+  item.append(propose, reviewStatus);
+
+  propose.addEventListener('click', async () => {
+    propose.disabled = true;
+    reviewStatus.textContent = 'Generating proposal…';
+    try {
+      const proposal = await post('/api/scans/' + scanId + '/proposals', {
+        finding_id: finding.finding_id,
+      });
+      if (!proposal.changes.length) {
+        reviewStatus.textContent = 'This finding needs manual review.';
+        return;
+      }
+      for (const change of proposal.changes) {
+        const diff = document.createElement('pre');
+        diff.textContent = change.diff;
+        item.append(diff);
+      }
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      for (const decision of ['approve', 'reject']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = decision === 'approve' ? 'Approve proposal' : 'Reject proposal';
+        button.addEventListener('click', async () => {
+          for (const control of controls.children) control.disabled = true;
+          try {
+            const review = await post(
+              '/api/remediation/' + encodeURIComponent(proposal.request_id) + '/' + decision, {},
+            );
+            reviewStatus.textContent = 'Review recorded: ' + review.decision + '.';
+          } catch (error) {
+            reviewStatus.textContent = 'Review failed. ' + error.message;
+            for (const control of controls.children) control.disabled = false;
+          }
+        });
+        controls.append(button);
+      }
+      item.append(controls);
+      reviewStatus.textContent = 'Review the proposed change.';
+    } catch (error) {
+      reviewStatus.textContent = 'Could not generate proposal. ' + error.message;
+      propose.disabled = false;
+    }
+  });
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = form.querySelector('button');
@@ -40,6 +101,7 @@ form.addEventListener('submit', async (event) => {
       const location = document.createElement('small');
       location.textContent = finding.page_url + ' · ' + JSON.stringify(finding.node.target);
       item.append(rule, detail, location);
+      if (finding.remediation) addProposalControls(item, finding, id);
       findings.append(item);
     }
   } catch (error) {

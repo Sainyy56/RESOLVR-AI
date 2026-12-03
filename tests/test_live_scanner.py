@@ -365,3 +365,60 @@ socket.addEventListener("close", () => {{
     assert external == []
     assert submissions == []
     assert "screenshotPath" not in page
+
+
+def test_approved_button_patch_clears_finding_on_static_preview(tmp_path):
+    from shutil import rmtree
+
+    original = '<button id="save"></button>'
+    document = (
+        '<!doctype html><html lang="en"><head><title>Patch preview</title></head>'
+        f'<body><main><h1>Settings</h1>{original}</main></body></html>'
+    )
+    source = tmp_path / "source"
+    source.mkdir()
+    source_file = source / "index.html"
+    source_file.write_text(document)
+    with fixture_server(source) as origin:
+        before = run_scan(origin + "/index.html", tmp_path / "before.json", "--single")
+
+    findings = investigate(AxeResult.model_validate(before["result"]), scope="patch-preview")
+    finding = next(item for item in findings if item.rule_id == "button-name")
+    payload = remediation_payload(finding)
+    assert payload is not None
+    assert payload["html"] == original
+    payload["file_path"] = "index.html"
+
+    with TestClient(app) as client:
+        response = client.post("/remediate", json={"findings": [payload]})
+        assert response.status_code == 200, response.text
+        proposal = response.json()
+        request_id = proposal["request_id"]
+        approval = client.post(f"/approve/{request_id}", json={"reviewer": "fixture reviewer"})
+        assert approval.status_code == 200, approval.text
+        applied = client.post(f"/apply/{request_id}", json={})
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["applied"] is True
+
+    change, = applied.json()["results"]
+    fragment = Path(change["file_path"])
+    try:
+        patched = fragment.read_text()
+        assert 'aria-label="Save"' in patched
+    finally:
+        rmtree(fragment.parent)
+
+    preview = tmp_path / "preview"
+    preview.mkdir()
+    assert document.count(original) == 1
+    (preview / "index.html").write_text(document.replace(original, patched, 1))
+    with fixture_server(preview) as origin:
+        after = run_scan(origin + "/index.html", tmp_path / "after.json", "--single")
+
+    scan = AxeResult.model_validate(after["result"])
+    assert all(
+        node.target != ["#save"]
+        for rule in scan.violations if rule.id == "button-name"
+        for node in rule.nodes
+    )
+    assert source_file.read_text() == document

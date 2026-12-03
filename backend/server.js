@@ -12,6 +12,7 @@ const app = express();
 const db = new DatabaseSync(process.env.RESOLVR_DB_PATH || ':memory:');
 db.exec(`
   CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, url TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT, error TEXT);
+  CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, scan_id TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL);
   UPDATE scans SET status = 'failed', error = 'Server stopped while the scan was active'
     WHERE status IN ('pending', 'running');
@@ -109,19 +110,52 @@ app.post('/api/investigate', (req, res) => {
   if (!row) return res.status(404).json({ error: 'scan_not_found' });
   res.json({ ...scanResponse(row), findings: row.evidence ? JSON.parse(row.evidence).findings : [] });
 });
-app.get('/api/remediation/status/:request_id', async (req, res) => {
+async function remediationRequest(res, path, body, onSuccess) {
   try {
     const endpoint = config.REMEDIATION_SERVICE_URL.replace(/\/+$/, '');
-    const id = encodeURIComponent(req.params.request_id);
-    const response = await fetch(`${endpoint}/status/${id}`, {
+    const response = await fetch(endpoint + path, {
+      ...(body === undefined ? {} : {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
       signal: AbortSignal.timeout(config.SERVICE_TIMEOUT_MS),
       redirect: 'error',
     });
     if (!response.ok) return res.status(response.status).json({ error: 'remediation_service_error' });
-    res.json(await response.json());
+    const data = await response.json();
+    if (onSuccess) onSuccess(data);
+    return res.json(data);
   } catch (error) {
-    res.status(error.name === 'TimeoutError' ? 504 : 502).json({ error: 'remediation_service_unavailable' });
+    return res.status(error.name === 'TimeoutError' ? 504 : 502).json({ error: 'remediation_service_unavailable' });
   }
+}
+
+app.post('/api/scans/:scan_id/proposals', async (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'json_required' });
+  const row = scanById.get(req.params.scan_id);
+  if (!row) return res.status(404).json({ error: 'scan_not_found' });
+  if (!row.evidence) return res.status(409).json({ error: 'scan_not_finished' });
+  const finding = JSON.parse(row.evidence).findings.find((item) => item.finding_id === req.body?.finding_id);
+  if (!finding?.remediation) return res.status(400).json({ error: 'finding_not_eligible' });
+
+  return remediationRequest(res, '/remediate', { findings: [finding.remediation] }, (data) => {
+    db.prepare('INSERT INTO proposals VALUES (?, ?)').run(data.request_id, row.id);
+  });
+});
+
+app.get('/api/remediation/status/:request_id', (req, res) => {
+  return remediationRequest(res, '/status/' + encodeURIComponent(req.params.request_id));
+});
+
+app.post('/api/remediation/:request_id/:decision', (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'json_required' });
+  const { request_id: id, decision } = req.params;
+  if (!['approve', 'reject'].includes(decision)) return res.status(404).json({ error: 'unknown_decision' });
+  if (!db.prepare('SELECT id FROM proposals WHERE id = ?').get(id)) {
+    return res.status(404).json({ error: 'proposal_not_found' });
+  }
+  return remediationRequest(res, '/' + decision + '/' + encodeURIComponent(id), {});
 });
 app.use((req, res) => res.status(404).json({error:'not_found', message:`${req.method} ${req.originalUrl} not found`}));
 if (require.main === module) {

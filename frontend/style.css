@@ -7,3 +7,4 @@ input { flex: 1; min-width: 12rem; border: 1px solid #6b7386; }
 button { background: #25428c; color: white; border: 1px solid #25428c; cursor: pointer; }
 button:disabled { opacity: .65; }
 li { margin-bottom: .6rem; overflow-wrap: anywhere; }
+pre { overflow: auto; max-width: 100%; padding: .75rem; background: #eef1f8; }
