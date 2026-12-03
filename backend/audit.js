@@ -20,7 +20,7 @@ async function audit(url) {
   finished.stdin.on('error', () => {});
   finished.stdin.end(JSON.stringify(scan));
   const { stdout } = await child;
-  return { findings: JSON.parse(stdout), failedPages: scan.failedPages, timedOut: scan.timedOut };
+  return { findings: JSON.parse(stdout), scannedPages: scan.scannedPages, failedPages: scan.failedPages, timedOut: scan.timedOut };
 }
 
 module.exports = { audit };

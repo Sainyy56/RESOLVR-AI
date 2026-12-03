@@ -7,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { resolve } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { audit } = require('./audit');
+const { rescanDemo } = require('./preview');
 const config = require('./config');
 const app = express();
 const db = new DatabaseSync(process.env.RESOLVR_DB_PATH || ':memory:');
@@ -41,6 +42,7 @@ function scanResponse(row) {
     progress: ['completed', 'partial'].includes(row.status) ? 100 : 0,
     findingsCount: evidence?.findings.length || 0,
     failedPages: evidence?.failedPages || 0,
+    demoPreviewEnabled: process.env.RESOLVR_DEMO_PREVIEW === '1',
     timedOut: evidence?.timedOut || false,
     error: row.error,
   };
@@ -110,18 +112,22 @@ app.post('/api/investigate', (req, res) => {
   if (!row) return res.status(404).json({ error: 'scan_not_found' });
   res.json({ ...scanResponse(row), findings: row.evidence ? JSON.parse(row.evidence).findings : [] });
 });
+async function fetchRemediation(path, body) {
+  const endpoint = config.REMEDIATION_SERVICE_URL.replace(/\/+$/, '');
+  return fetch(endpoint + path, {
+    ...(body === undefined ? {} : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    signal: AbortSignal.timeout(config.SERVICE_TIMEOUT_MS),
+    redirect: 'error',
+  });
+}
+
 async function remediationRequest(res, path, body, onSuccess) {
   try {
-    const endpoint = config.REMEDIATION_SERVICE_URL.replace(/\/+$/, '');
-    const response = await fetch(endpoint + path, {
-      ...(body === undefined ? {} : {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-      signal: AbortSignal.timeout(config.SERVICE_TIMEOUT_MS),
-      redirect: 'error',
-    });
+    const response = await fetchRemediation(path, body);
     if (!response.ok) return res.status(response.status).json({ error: 'remediation_service_error' });
     const data = await response.json();
     if (onSuccess) onSuccess(data);
@@ -130,6 +136,50 @@ async function remediationRequest(res, path, body, onSuccess) {
     return res.status(error.name === 'TimeoutError' ? 504 : 502).json({ error: 'remediation_service_unavailable' });
   }
 }
+
+app.post('/api/remediation/:request_id/preview-rescan', async (req, res) => {
+  if (!req.is('application/json')) return res.status(415).json({ error: 'json_required' });
+  if (process.env.RESOLVR_DEMO_PREVIEW !== '1') {
+    return res.status(503).json({ message: 'Demo preview is disabled on this server.' });
+  }
+  const id = req.params.request_id;
+  const proposal = db.prepare('SELECT scan_id FROM proposals WHERE id = ?').get(id);
+  if (!proposal) return res.status(404).json({ error: 'proposal_not_found' });
+  if (running) return res.status(409).json({ error: 'scan_busy' });
+  running = true;
+  try {
+    const upstream = await fetchRemediation('/status/' + encodeURIComponent(id));
+    if (!upstream.ok) return res.status(upstream.status).json({ error: 'remediation_service_error' });
+    const review = await upstream.json();
+    const approved = review.approval_record?.approved_changes || [];
+    const changes = review.changes.filter((change) => approved.includes(change.finding_id));
+    if (review.approval_status !== 'approved' || changes.length !== 1) {
+      return res.status(409).json({ message: 'Approve one proposed fix before rescanning the demo.' });
+    }
+    const row = scanById.get(proposal.scan_id);
+    const before = JSON.parse(row.evidence);
+    const [change] = changes;
+    const finding = before.findings.find((item) => item.finding_id === change.finding_id);
+    if (!finding) return res.status(409).json({ error: 'finding_not_found' });
+    const after = await rescanDemo(row.url, finding.page_url, change);
+    const matchingRule = (item) => item.rule_id === finding.rule_id &&
+      new URL(item.page_url).pathname === new URL(finding.page_url).pathname;
+    res.json({
+      rule: finding.rule_id,
+      before: before.findings.filter(matchingRule).length,
+      after: after.findings.filter(matchingRule).length,
+      totalFindings: after.findings.length,
+      scannedPages: after.scannedPages,
+      failedPages: after.failedPages,
+      timedOut: after.timedOut,
+    });
+  } catch (error) {
+    console.error(error.message);
+    res.status(422).json({ message: 'Could not rescan the patched demo. Check that the proposed snippet matches the bundled demo source exactly once.' });
+  } finally {
+    running = false;
+  }
+});
 
 app.post('/api/scans/:scan_id/proposals', async (req, res) => {
   if (!req.is('application/json')) return res.status(415).json({ error: 'json_required' });

@@ -17,7 +17,7 @@ function post(path, body) {
   });
 }
 
-function addProposalControls(item, finding, scanId) {
+function addProposalControls(item, finding, scanId, demoPreviewEnabled) {
   const propose = document.createElement('button');
   propose.type = 'button';
   propose.textContent = 'Generate fix proposal';
@@ -54,6 +54,27 @@ function addProposalControls(item, finding, scanId) {
               '/api/remediation/' + encodeURIComponent(proposal.request_id) + '/' + decision, {},
             );
             reviewStatus.textContent = 'Review recorded: ' + review.decision + '.';
+            if (review.decision === 'approved' && demoPreviewEnabled) {
+              const rescan = document.createElement('button');
+              rescan.type = 'button';
+              rescan.textContent = 'Rescan patched demo';
+              rescan.addEventListener('click', async () => {
+                rescan.disabled = true;
+                reviewStatus.textContent = 'Scanning patched demo…';
+                try {
+                  const result = await post(
+                    '/api/remediation/' + encodeURIComponent(proposal.request_id) + '/preview-rescan', {},
+                  );
+                  const label = result.failedPages || result.timedOut ? 'Partial rescan' : 'Rescan complete';
+                  reviewStatus.textContent = `${label}. ${result.rule} on this page: ${result.before} before, ${result.after} after. ${result.totalFindings} findings across ${result.scannedPages} preview pages.`;
+                } catch (error) {
+                  reviewStatus.textContent = 'Rescan failed. ' + error.message;
+                } finally {
+                  rescan.disabled = false;
+                }
+              });
+              controls.append(rescan);
+            }
           } catch (error) {
             reviewStatus.textContent = 'Review failed. ' + error.message;
             for (const control of controls.children) control.disabled = false;
@@ -101,7 +122,7 @@ form.addEventListener('submit', async (event) => {
       const location = document.createElement('small');
       location.textContent = finding.page_url + ' · ' + JSON.stringify(finding.node.target);
       item.append(rule, detail, location);
-      if (finding.remediation) addProposalControls(item, finding, id);
+      if (finding.remediation) addProposalControls(item, finding, id, scan.demoPreviewEnabled);
       findings.append(item);
     }
   } catch (error) {

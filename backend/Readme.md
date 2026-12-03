@@ -25,3 +25,11 @@ is in-memory for development and tests. Statuses are `pending`, `running`,
 The local dashboard is at `http://127.0.0.1:8080/dashboard/`. This workflow
 covers scan submission, investigation, and findings. The Remediation FastAPI
 service owns proposal, approval, patch application, and build/test verification.
+
+For the bundled CampusConnect demo, add `RESOLVR_DEMO_PREVIEW=1` when
+`RESOLVR_SCAN_ORIGIN` serves the bundled `demo-website` directory. After approving
+a fix, select **Rescan patched demo**. The backend temporarily serves the demo
+with the approved snippet replaced in memory and rescans it from the original
+entry page. The normal Scanner page and time limits still apply. The demo source
+is untouched. A fix with a missing or ambiguous source match requires manual
+review.
