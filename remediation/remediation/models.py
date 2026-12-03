@@ -10,7 +10,7 @@ These Pydantic models define the data contract between:
 
 from enum import Enum
 from typing import Optional, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from datetime import datetime
 
 
@@ -81,8 +81,8 @@ class AccessibilityFinding(BaseModel):
         description="AI's suggested fix (optional guidance)"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "finding_id": "f123-abc-456",
                 "issue_type": "button-name-missing",
@@ -97,6 +97,7 @@ class AccessibilityFinding(BaseModel):
                 "line_number": 42
             }
         }
+    )
 
 
 class CodeChange(BaseModel):
@@ -135,8 +136,8 @@ class CodeChange(BaseModel):
         description="Human-readable explanation of why this fixes the issue"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "finding_id": "f123-abc-456",
                 "file_path": "/project/src/index.html",
@@ -147,6 +148,7 @@ class CodeChange(BaseModel):
                 "explanation": "Added aria-label to make the button's purpose clear for screen readers"
             }
         }
+    )
 
 
 class RemediationRequest(BaseModel):
@@ -169,20 +171,21 @@ class RemediationRequest(BaseModel):
         description="Path to the project repository"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "findings": [
                     {
                         "finding_id": "f123-abc-456",
                         "issue_type": "button-name-missing",
                         "element": "#submit-btn",
-                        "html": "<button>Submit</button>",
-                        "root_cause": "No accessible name"
+                        "html": "<button>Click me</button>",
+                        "root_cause": "Button has no accessible name"
                     }
                 ]
             }
         }
+    )
 
 
 class RemediationResponse(BaseModel):
@@ -213,17 +216,17 @@ class RemediationResponse(BaseModel):
         description="Human-readable summary of proposed changes"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "request_id": "req-789",
                 "changes": [
                     {
                         "finding_id": "f123-abc-456",
                         "file_path": "/project/src/index.html",
-                        "original_code": "<button>Submit</button>",
-                        "modified_code": '<button aria-label="Submit form">Submit</button>',
-                        "diff": "diff here",
+                        "original_code": "<button>Click me</button>",
+                        "modified_code": '<button aria-label="Submit form">Click me</button>',
+                        "diff": "@@ -1 +1 @@\n-<button>Click me</button>\n+<button aria-label=\"Submit form\">Click me</button>",
                         "change_type": "add-aria-label"
                     }
                 ],
@@ -232,6 +235,7 @@ class RemediationResponse(BaseModel):
                 "summary": "1 change proposed: Add aria-label to button"
             }
         }
+    )
 
 
 class ApprovalDecision(str, Enum):
@@ -256,8 +260,8 @@ class ApprovalRecord(BaseModel):
     feedback_category: Optional[str] = None  # e.g., "style", "incorrect", "needs-review"
     requires_rework: bool = False  # Whether the remediation needs to be redone
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "request_id": "req-123",
                 "decision": "rejected",
@@ -271,6 +275,7 @@ class ApprovalRecord(BaseModel):
                 "requires_rework": True
             }
         }
+    )
 
 
 class RemediationStatus(BaseModel):
@@ -373,8 +378,8 @@ class VerificationResult(BaseModel):
     duration_seconds: float = 0.0
     error_message: Optional[str] = None
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "command": "pytest tests/",
                 "status": "passed",
@@ -384,6 +389,7 @@ class VerificationResult(BaseModel):
                 "duration_seconds": 1.2,
             }
         }
+    )
 
 
 class VerificationReport(BaseModel):
@@ -400,8 +406,8 @@ class VerificationReport(BaseModel):
     overall_status: VerificationStatus = VerificationStatus.PASSED
     timestamp: str = ""
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "request_id": "req-123",
                 "build_status": "passed",
@@ -411,3 +417,4 @@ class VerificationReport(BaseModel):
                 "overall_status": "passed",
             }
         }
+    )

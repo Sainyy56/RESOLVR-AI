@@ -5,7 +5,7 @@ This module provides in-memory storage for approval decisions,
 allowing developers to approve or reject proposed code changes.
 """
 
-from datetime import datetime
+from datetime import datetime, UTC
 from typing import Optional, Dict, List
 from .models import (
     ApprovalDecision,
@@ -83,7 +83,7 @@ class ApprovalStore:
             feedback=feedback,
             approved_changes=approved_changes,
             rejected_changes=rejected_changes,
-            timestamp=datetime.utcnow().isoformat(),
+            timestamp=datetime.now(UTC).isoformat(),
             applied=False,
             feedback_category=feedback_category,
             requires_rework=requires_rework,
