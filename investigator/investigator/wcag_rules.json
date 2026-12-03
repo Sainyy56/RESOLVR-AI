@@ -1,0 +1,150 @@
+{
+  "area-alt": {
+    "issue_type": "image-alt-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#non-text-content",
+    "root_cause": "Axe found an <area> element in an image map missing alt text.",
+    "suggested_fix": "Add an alt attribute to each area element that describes the link destination.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#non-text-content",
+      "https://www.w3.org/TR/WCAG22/#link-purpose-in-context",
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "aria-required-attr": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe found an ARIA role that is missing a required attribute.",
+    "suggested_fix": "Add the required ARIA attribute for the given role. Refer to the WAI-ARIA specification for the role's required attributes.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "aria-valid-attr-value": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe found an ARIA attribute with an invalid value.",
+    "suggested_fix": "Correct the ARIA attribute value to match the allowed values for that attribute per the WAI-ARIA specification.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "button-name": {
+    "issue_type": "button-name-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe could not determine an accessible name for the button.",
+    "suggested_fix": "Give the button text that describes its action. For an icon-only button, provide an equivalent accessible name via aria-label or aria-labelledby.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "color-contrast": {
+    "issue_type": "color-contrast",
+    "reference": "https://www.w3.org/TR/WCAG22/#contrast-minimum",
+    "root_cause": "Axe found insufficient contrast between text and its rendered background.",
+    "suggested_fix": "Adjust the foreground or background color to meet the 4.5:1 ratio for normal text (3:1 for large text). Verify rendered contrast.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#contrast-minimum"
+    ]
+  },
+  "document-title": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#page-titled",
+    "root_cause": "Axe found that the page lacks a descriptive title element.",
+    "suggested_fix": "Add a <title> element to the document head that describes the page's purpose or content.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#page-titled"
+    ]
+  },
+  "empty-heading": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#headings-and-labels",
+    "root_cause": "Axe found a heading element with no text content.",
+    "suggested_fix": "Provide descriptive text content for the heading. If the heading is purely decorative, consider removing it or using a different element.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#headings-and-labels"
+    ]
+  },
+  "frame-title": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe found an <iframe> or <frame> missing a title attribute.",
+    "suggested_fix": "Add a title attribute to the frame that describes its content or purpose.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "heading-order": {
+    "issue_type": "heading-improper",
+    "reference": "https://dequeuniversity.com/rules/axe/4.14/heading-order",
+    "root_cause": "Axe reported that the heading skips a level in the page hierarchy.",
+    "suggested_fix": "Choose heading levels based on the document outline (h1-h6 in sequence). Use CSS for visual styling, not heading level.",
+    "wcag_references": []
+  },
+  "html-has-lang": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#language-of-page",
+    "root_cause": "Axe found that the html element lacks a lang attribute.",
+    "suggested_fix": "Add a lang attribute to the <html> element (e.g., lang=\"en\") to declare the primary language of the page.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#language-of-page"
+    ]
+  },
+  "image-alt": {
+    "issue_type": "image-alt-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#non-text-content",
+    "root_cause": "Axe could not find a suitable text alternative for the image.",
+    "suggested_fix": "Describe the image's purpose with alt text. Use an empty alt attribute (alt=\"\") for a purely decorative image.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#non-text-content"
+    ]
+  },
+  "input-image-alt": {
+    "issue_type": "image-alt-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#non-text-content",
+    "root_cause": "Axe found an <input type=\"image\"> missing alt text.",
+    "suggested_fix": "Add an alt attribute to the image input that describes the action or purpose of the button.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#non-text-content",
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "label": {
+    "issue_type": "input-label-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe could not determine an accessible name for the form control.",
+    "suggested_fix": "Associate a descriptive visible label with the control using matching for and id attributes, or wrap the input in a label element.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value",
+      "https://www.w3.org/TR/WCAG22/#labels-or-instructions"
+    ]
+  },
+  "label-title-only": {
+    "issue_type": "input-label-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#name-role-value",
+    "root_cause": "Axe found a form control with only a title attribute for its accessible name.",
+    "suggested_fix": "Provide a visible label associated with the control using for/id or wrapping label. Title attributes alone are not sufficient for accessible names.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#name-role-value",
+      "https://www.w3.org/TR/WCAG22/#labels-or-instructions"
+    ]
+  },
+  "link-name": {
+    "issue_type": "link-name-missing",
+    "reference": "https://www.w3.org/TR/WCAG22/#link-purpose-in-context",
+    "root_cause": "Axe could not determine an accessible name for the link.",
+    "suggested_fix": "Give the link an accessible name that identifies its destination or purpose. Use text content, aria-label, or aria-labelledby.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#link-purpose-in-context",
+      "https://www.w3.org/TR/WCAG22/#name-role-value"
+    ]
+  },
+  "page-has-heading-one": {
+    "issue_type": "heading-improper",
+    "reference": "https://www.w3.org/TR/WCAG22/#headings-and-labels",
+    "root_cause": "Axe found that the page lacks an h1 element.",
+    "suggested_fix": "Ensure the page has exactly one h1 element that describes the main content. Use subsequent heading levels (h2-h6) for subsections.",
+    "wcag_references": [
+      "https://www.w3.org/TR/WCAG22/#headings-and-labels"
+    ]
+  }
+}

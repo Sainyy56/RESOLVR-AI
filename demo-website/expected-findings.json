@@ -1,0 +1,106 @@
+{
+  "/index.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ]
+    ]
+  },
+  "/register.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ],
+      [
+        "label",
+        "#student-email"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ],
+      [
+        "label",
+        "#student-name"
+      ]
+    ]
+  },
+  "/events.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ],
+      [
+        "color-contrast",
+        "#event-time"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ]
+    ]
+  },
+  "/library.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ],
+      [
+        "link-name",
+        "#library-hours"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ]
+    ]
+  },
+  "/services.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ],
+      [
+        "image-alt",
+        "#services-icon"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ]
+    ]
+  },
+  "/contact.html": {
+    "expected": [
+      [
+        "button-name",
+        "#campus-search"
+      ]
+    ],
+    "controls": [
+      [
+        "button-name",
+        "#help"
+      ]
+    ]
+  }
+}

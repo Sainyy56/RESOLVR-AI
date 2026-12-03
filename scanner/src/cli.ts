@@ -15,7 +15,12 @@ interface CliOptions {
   timeout?: number;
   waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit";
   maxPages?: number;
+  maxDepth?: number;
+  totalTimeout?: number;
   sameOrigin?: boolean;
+  scopePath?: string;
+  readySelector?: string;
+  screenshotDir?: string;
   include?: string[];
   exclude?: string[];
   crawl?: boolean;
@@ -109,7 +114,7 @@ async function main(): Promise<void> {
           })
           .option("timeout", {
             alias: "t",
-            describe: "Page load timeout in ms",
+            describe: "Total scan time per page in ms",
             type: "number",
             default: 30000,
           })
@@ -124,7 +129,29 @@ async function main(): Promise<void> {
             alias: "m",
             describe: "Maximum pages to scan (crawl mode)",
             type: "number",
-            default: 10,
+            default: 8,
+          })
+          .option("maxDepth", {
+            describe: "Maximum link depth, with the start page at depth 0",
+            type: "number",
+            default: 2,
+          })
+          .option("totalTimeout", {
+            describe: "Total crawl budget in ms",
+            type: "number",
+            default: 120000,
+          })
+          .option("scopePath", {
+            describe: "Approved URL path prefix (default: entire origin)",
+            type: "string",
+          })
+          .option("readySelector", {
+            describe: "Wait for a visible element before scanning",
+            type: "string",
+          })
+          .option("screenshotDir", {
+            describe: "Directory for optional PNG screenshots",
+            type: "string",
           })
           .option("sameOrigin", {
             alias: "s",
@@ -169,7 +196,12 @@ async function main(): Promise<void> {
           timeout: argv.timeout as number,
           waitUntil: argv.waitUntil as any,
           maxPages: argv.maxPages as number,
+          maxDepth: argv.maxDepth,
+          totalTimeout: argv.totalTimeout,
           sameOrigin: argv.sameOrigin as boolean,
+          scopePath: argv.scopePath,
+          readySelector: argv.readySelector,
+          screenshotDir: argv.screenshotDir,
           include: argv.include as string[],
           exclude: argv.exclude as string[],
           crawl: argv.crawl as boolean,
@@ -189,7 +221,12 @@ async function main(): Promise<void> {
             url: options.url,
             timeout: options.timeout,
             waitUntil: options.waitUntil,
+            scopePath: options.scopePath,
+            readySelector: options.readySelector,
+            screenshotDir: options.screenshotDir,
             maxPages: options.maxPages,
+            maxDepth: options.maxDepth,
+            totalTimeout: options.totalTimeout,
             sameOrigin: options.sameOrigin,
             includePatterns: options.include,
             excludePatterns: options.exclude,
@@ -201,6 +238,9 @@ async function main(): Promise<void> {
             url: options.url,
             timeout: options.timeout,
             waitUntil: options.waitUntil,
+            scopePath: options.scopePath,
+            readySelector: options.readySelector,
+            screenshotDir: options.screenshotDir,
           };
           result = await scanSingleUrl(scanOptions);
           printScanResult(result, options.verbose);
@@ -216,7 +256,7 @@ async function main(): Promise<void> {
         if (!isCrawl && (result as PageScanResult).error) {
           process.exit(1);
         }
-        if (isCrawl && (result as CrawlResult).failedPages > 0 && (result as CrawlResult).scannedPages === 0) {
+        if (isCrawl && ((result as CrawlResult).timedOut || ((result as CrawlResult).failedPages > 0 && (result as CrawlResult).scannedPages === 0))) {
           process.exit(1);
         }
       }

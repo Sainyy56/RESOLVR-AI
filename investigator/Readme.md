@@ -67,11 +67,10 @@ using `from investigator.openai_analysis import openai_analyzer`.
 
 The model receives a bounded excerpt of HTML and scanner evidence along with
 curated guidance. Review the scan for sensitive content before opting in. The
-investigator uses one local guidance lookup per violation and no model-controlled
-tools. It defaults to at most ten model analyses per scan, then uses curated
-offline guidance for the remaining nodes. Each model request allows at most one
-SDK retry. Model errors are raised to the caller. Run without the analyzer if you
-need an offline result after a provider failure.
+Investigator uses one local guidance lookup per violation. It defaults to ten
+model analyses per scan and uses offline guidance for the remaining nodes or
+when the analyzer fails. Each request permits one SDK retry. Enable the optional
+guidance tool for one validated tool call and one follow-up per analysis.
 
 ## Input Schema
 
@@ -174,3 +173,58 @@ Tests cover:
 - Model call budget enforcement
 - Nested target preservation
 - Unknown rule handling
+
+### Read-only evidence tools
+
+`investigator.evidence.Evidence` accepts investigations from one or more page
+scopes. Use finding IDs to look up a result or its DOM evidence, and axe rule IDs
+to retrieve guidance. To find related issues, supply a trusted mapping from
+finding ID to verified component identity. Matching rule IDs alone produce no
+groups. The source reader requires an approved repository and explicit relative
+file allowlist. Only pass source excerpts to a model with appropriate permission.
+Manual-review notes stay with the evidence instance. Unknown rules and nested
+targets are marked `needs_review` in the Investigator result.
+
+Python callers can use the full read-only evidence interface. Pass
+`use_guidance_tool=True` to `openai_analyzer` to let the model request curated
+guidance for its current finding. The adapter accepts at most one call with
+empty arguments and makes one follow-up request for structured analysis. Source
+inspection, grouping, and review notes remain available to Python callers only.
+The pipeline falls back to curated guidance if the adapter rejects a request.
+
+### WCAG catalog
+
+`investigator/wcag_rules.json` is the packaged guidance catalog. Each entry
+keeps a primary reference for existing consumers and a list of applicable WCAG
+references for investigation. Rules can share references, and one rule can
+point to several criteria. Related criteria support manual review and are not
+proof that the axe finding independently establishes a failure of each one.
+
+### Check a live guidance tool call locally
+
+With Ollama running locally and `llama3.2:3b` installed, use the Investigator's
+optional OpenAI SDK dependency to run this from the repository root. The request
+uses synthetic evidence and stays on the Mac.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=investigator python - <<'PY'
+import json
+from openai import OpenAI
+from investigator.openai_analysis import openai_analyzer
+
+with OpenAI(base_url="http://127.0.0.1:11434/v1", api_key="local-test") as client:
+    analyze = openai_analyzer(
+        model="llama3.2:3b", client=client, require_guidance_tool=True,
+    )
+    result = analyze(json.dumps({
+        "rule_id": "button-name",
+        "html": "<button></button>",
+        "failure_summary": "No accessible name.",
+    }))
+    print(result.model_dump_json())
+PY
+```
+
+Strict mode requires one validated tool call before accepting a structured
+`Analysis`. It raises if a model skips the tool. Regular pipeline runs continue
+to use curated guidance if model analysis fails.

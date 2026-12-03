@@ -61,3 +61,22 @@ def test_embedded_form_gets_guidance_without_flattening_the_target():
     assert result.issue_type == "input-label-missing"
     assert result.node.target == ["#checkout-frame", "#email"]
     assert remediation_payload(result) is None
+
+
+def test_analyzer_failure_keeps_guidance_and_consumes_budget(caplog):
+    scan = scan_fixture()
+    nodes = scan.violations[0].nodes
+    nodes.append(nodes[0].model_copy(update={"target": ["#another"]}))
+    calls = []
+
+    def fail(evidence):
+        calls.append(evidence)
+        raise TimeoutError("private provider details")
+
+    results = list(investigate(scan, scope="settings", analyzer=fail, max_model_calls=1))
+
+    assert len(calls) == 1
+    assert len(results) == 2
+    assert all(result.analysis and result.analysis.root_cause.startswith("Axe") for result in results)
+    assert "TimeoutError" in caplog.text
+    assert "private provider details" not in caplog.text

@@ -166,3 +166,19 @@ def test_investigation_for_each_supported_rule():
         assert result.analysis is not None, f"Rule {rule_id} should have guidance"
         assert result.issue_type is not None, f"Rule {rule_id} should have issue_type"
         assert result.reference is not None, f"Rule {rule_id} should have reference"
+
+
+def test_catalog_preserves_overlapping_wcag_references():
+    label = lookup_guidance("label")
+    button = lookup_guidance("button-name")
+    image_button = lookup_guidance("input-image-alt")
+    assert label.reference == button.reference
+    assert label.wcag_references == (
+        button.reference,
+        "https://www.w3.org/TR/WCAG22/#labels-or-instructions",
+    )
+    assert image_button.wcag_references == (
+        "https://www.w3.org/TR/WCAG22/#non-text-content",
+        button.reference,
+    )
+    assert lookup_guidance("heading-order").wcag_references == ()
