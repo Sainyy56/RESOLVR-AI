@@ -1,0 +1,9 @@
+body { font: 1rem/1.55 system-ui, sans-serif; background: #f7f8fc; color: #182137; margin: 0; }
+main { max-width: 48rem; margin: 3rem auto; padding: 0 1.25rem; }
+form, li { background: white; border: 1px solid #d4d9e5; border-radius: .6rem; padding: 1rem; }
+.controls { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .4rem; }
+input, button { font: inherit; padding: .5rem .75rem; border-radius: .35rem; }
+input { flex: 1; min-width: 12rem; border: 1px solid #6b7386; }
+button { background: #25428c; color: white; border: 1px solid #25428c; cursor: pointer; }
+button:disabled { opacity: .65; }
+li { margin-bottom: .6rem; overflow-wrap: anywhere; }

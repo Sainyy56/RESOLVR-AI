@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RESOLVR-AI Audit Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>RESOLVR-AI Audit Dashboard</h1>
+    <form id="scan">
+      <label for="url">Approved page URL</label>
+      <div class="controls">
+        <input id="url" type="url" required>
+        <button>Start scan</button>
+      </div>
+    </form>
+    <p id="status" role="status"></p>
+    <section aria-labelledby="findings-heading">
+      <h2 id="findings-heading">Findings</h2>
+      <ul id="findings"></ul>
+    </section>
+  </main>
+</body>
+</html>
