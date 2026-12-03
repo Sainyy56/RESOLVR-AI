@@ -1,13 +1,18 @@
 """Verify the compiled Scanner through the Remediation proposal endpoint."""
 
 import json
+import os
+import socket
 import subprocess
-from contextlib import contextmanager
+import sys
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from time import sleep
+from urllib.error import URLError
+from urllib.request import urlopen
 
 from fastapi.testclient import TestClient
 
@@ -365,3 +370,117 @@ socket.addEventListener("close", () => {{
     assert external == []
     assert submissions == []
     assert "screenshotPath" not in page
+
+
+def test_approved_button_patch_clears_finding_on_static_preview(tmp_path):
+    from shutil import rmtree
+
+    original = '<button id="save"></button>'
+    document = (
+        '<!doctype html><html lang="en"><head><title>Patch preview</title></head>'
+        f'<body><main><h1>Settings</h1>{original}</main></body></html>'
+    )
+    source = tmp_path / "source"
+    source.mkdir()
+    source_file = source / "index.html"
+    source_file.write_text(document)
+    with fixture_server(source) as origin:
+        before = run_scan(origin + "/index.html", tmp_path / "before.json", "--single")
+
+    findings = investigate(AxeResult.model_validate(before["result"]), scope="patch-preview")
+    finding = next(item for item in findings if item.rule_id == "button-name")
+    payload = remediation_payload(finding)
+    assert payload is not None
+    assert payload["html"] == original
+    payload["file_path"] = "index.html"
+
+    with TestClient(app) as client:
+        response = client.post("/remediate", json={"findings": [payload]})
+        assert response.status_code == 200, response.text
+        proposal = response.json()
+        request_id = proposal["request_id"]
+        approval = client.post(f"/approve/{request_id}", json={"reviewer": "fixture reviewer"})
+        assert approval.status_code == 200, approval.text
+        applied = client.post(f"/apply/{request_id}", json={})
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["applied"] is True
+
+    change, = applied.json()["results"]
+    fragment = Path(change["file_path"])
+    try:
+        patched = fragment.read_text()
+        assert 'aria-label="Save"' in patched
+    finally:
+        rmtree(fragment.parent)
+
+    preview = tmp_path / "preview"
+    preview.mkdir()
+    assert document.count(original) == 1
+    (preview / "index.html").write_text(document.replace(original, patched, 1))
+    with fixture_server(preview) as origin:
+        after = run_scan(origin + "/index.html", tmp_path / "after.json", "--single")
+
+    scan = AxeResult.model_validate(after["result"])
+    assert all(
+        node.target != ["#save"]
+        for rule in scan.violations if rule.id == "button-name"
+        for node in rule.nodes
+    )
+    assert source_file.read_text() == document
+
+
+def test_dashboard_approved_demo_preview(tmp_path):
+    root = SCANNER.parent
+    demo = root / "demo-website"
+    original = (demo / "index.html").read_bytes()
+    port_file = tmp_path / "backend-port"
+    with fixture_server(demo) as origin, ExitStack() as services:
+        listener = services.enter_context(socket.socket())
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        remediation_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        env = dict(
+            os.environ,
+            PYTHONPATH=str(root / "remediation"),
+            PYTHONDONTWRITEBYTECODE="1",
+            RESOLVR_SCAN_ORIGIN=origin,
+            RESOLVR_PYTHON=sys.executable,
+            RESOLVR_DB_PATH=str(tmp_path / "test.sqlite"),
+            RESOLVR_DEMO_PREVIEW="1",
+            REMEDIATION_SERVICE_URL=remediation_url,
+        )
+
+        def start(args, **kwargs):
+            process = services.enter_context(subprocess.Popen(args, cwd=root, env=env, **kwargs))
+            services.callback(process.terminate)
+            return process
+
+        api = start(
+            [sys.executable, "-m", "uvicorn", "remediation.app:app", "--fd", str(listener.fileno())],
+            pass_fds=(listener.fileno(),),
+        )
+        backend = start([
+            "node", "-e",
+            "const server = require('./backend/server').listen(0, '127.0.0.1', () => "
+            "require('node:fs').writeFileSync(process.argv[1], String(server.address().port)));",
+            str(port_file),
+        ])
+
+        for _ in range(100):
+            assert api.poll() is None and backend.poll() is None, "A test service exited during startup."
+            if port_file.exists() and (port := port_file.read_text()):
+                try:
+                    with urlopen(remediation_url + "/openapi.json", timeout=0.25):
+                        break
+                except (URLError, TimeoutError):
+                    pass
+            sleep(0.1)
+        else:
+            raise AssertionError("Dashboard test services did not start in time.")
+
+        subprocess.run(
+            ["node", str(root / "tests" / "dashboard-preview.cjs"), origin, f"http://127.0.0.1:{port}"],
+            cwd=root, check=True, timeout=200,
+        )
+
+    assert (demo / "index.html").read_bytes() == original

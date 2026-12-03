@@ -4,13 +4,18 @@ Covers the main application instance, health check endpoint,
 error handling, and basic configuration loading.
 */
 
+jest.mock('../audit', () => ({
+  audit: jest.fn(async () => ({
+    findings: [{ finding_id: 'finding-id', rule_id: 'button-name' }],
+    failedPages: 0,
+    timedOut: false,
+  })),
+}));
+process.env.RESOLVR_SCAN_ORIGIN = 'http://127.0.0.1:8000';
 const app = require('../server');
 const request = require('supertest');
 
 const client = request.agent(app);
-
-// Helper to wait a bit for async operations
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('AccessPath AI Backend Server', () => {
   describe('Health Endpoint', () => {
@@ -65,14 +70,28 @@ describe('AccessPath AI Backend Server', () => {
     });
   });
 
+  it('persists a scan and serves its findings', async () => {
+    const created = await client.post('/api/scans').send({
+      website_url: 'http://127.0.0.1:8000/index.html',
+    }).expect(201);
+    const id = created.body.scanId;
+    expect(created.body.status).toBe('pending');
+    const scan = await client.get('/api/scans/' + id).expect(200);
+    expect(scan.body.status).toBe('completed');
+    const findings = await client.get('/api/issues?scan_id=' + id).expect(200);
+    expect(findings.body.issues[0].rule_id).toBe('button-name');
+  });
+
+  it('rejects a URL outside the configured origin', async () => {
+    await client.post('/api/scans').send({
+      website_url: 'http://127.0.0.1:8001/index.html',
+    }).expect(400);
+  });
+
   describe('Rate Limiting', () => {
     it('should apply rate limiting to API routes', async () => {
-      // Make multiple rapid requests and check they still work
-      const promises = [];
-      for (let i = 0; i < 5; i++) {
-        promises.push(client.get('/health').expect(200));
-      }
-      await Promise.all(promises);
+      const response = await client.get('/api/scans/unknown').expect(404);
+      expect(Number(response.headers['ratelimit-limit'])).toBeGreaterThan(0);
     });
   });
 });
