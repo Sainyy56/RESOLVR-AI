@@ -1,0 +1,36 @@
+# See https://github.com/github/gitignore/blob/main/Node.gitignore
+# Node.js specific
+node_modules/
+package-lock.json
+
+# See https://github.com/github/gitignore/blob/main/Prisma.gitignore
+.prisma/
+schema.prisma
+
+# Environment variables
+.env
+
+# Logs
+*.log
+
+# Runtime output and caches
+.out/
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python remediation module (existing - do not track changes from backend)
+remediation/remediation/__pycache__/
+remediation/remediation/*.pyc
+
+# Backend specific
+backend/node_modules/
+backend/package-lock.json
+backend/.env.local
+backend/.env.*.local
+backend/prisma/schema.prisma.original
