@@ -41,3 +41,23 @@ scanner/dist/
 __pycache__/
 **/__pycache__/
 *.py[cod]
+
+# Python environments and package metadata
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Environment secrets
+.env.*
+!.env.example
