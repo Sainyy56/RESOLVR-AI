@@ -61,7 +61,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
-    title="AccessPath AI - Remediation Service",
+    title="RESOLVR-AI - Remediation Service",
     description="Generate and apply code fixes for accessibility issues",
     version="0.1.0",
 )

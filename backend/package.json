@@ -1,7 +1,7 @@
 {
   "name": "accesspath-backend",
   "version": "0.1.0",
-  "description": "Backend for AccessPath AI - accessibility auditing and remediation platform",
+  "description": "Backend for RESOLVR-AI - accessibility auditing and remediation platform",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {

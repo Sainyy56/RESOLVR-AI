@@ -1,13 +1,13 @@
-require('dotenv').config();
+const { resolve } = require('node:path');
+require('dotenv').config({ path: [resolve(process.cwd(), '.env'), resolve(__dirname, '../.env')] });
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { randomUUID } = require('node:crypto');
-const { resolve } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { audit } = require('./audit');
-const { rescanDemo } = require('./preview');
+const { rescanDemo, applyDemoPatch } = require('./preview');
 const config = require('./config');
 const app = express();
 const db = new DatabaseSync(process.env.RESOLVR_DB_PATH || ':memory:');
@@ -53,8 +53,8 @@ app.use(cors({ origin: process.env.CORS_ORIGINS_ARRAY || 'http://localhost:3000'
 const limiter = rateLimit({ windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS||'900000',10), max: parseInt(process.env.RATE_LIMIT_MAX||'100',10), standardHeaders: true, legacyHeaders: false });
 app.use(express.json({limit:'10kb'}));
 app.use(express.urlencoded({extended:false, limit:'10kb'}));
-app.get('/health', (req, res) => res.json({status:'healthy', service:process.env.APP_NAME||'AccessPath AI Backend', version:process.env.APP_VERSION||'0.1.0', environment:process.env.ENVIRONMENT||'development', timestamp:new Date().toISOString()}));
-app.get('/', (req, res) => res.json({message:process.env.APP_NAME||'AccessPath AI Backend', version:process.env.APP_VERSION||'0.1.0'}));
+app.get('/health', (req, res) => res.json({status:'healthy', service:process.env.APP_NAME||'RESOLVR-AI Backend', version:process.env.APP_VERSION||'0.1.0', environment:process.env.ENVIRONMENT||'development', timestamp:new Date().toISOString()}));
+app.get('/', (req, res) => res.json({message:process.env.APP_NAME||'RESOLVR-AI Backend', version:process.env.APP_VERSION||'0.1.0'}));
 app.use('/api', limiter);
 app.use('/dashboard', express.static(resolve(__dirname, '../frontend')));
 app.post('/api/scans', (req, res) => {
@@ -137,7 +137,8 @@ async function remediationRequest(res, path, body, onSuccess) {
   }
 }
 
-app.post('/api/remediation/:request_id/preview-rescan', async (req, res) => {
+app.post('/api/remediation/:request_id/:demoAction(preview-rescan|apply-demo)', async (req, res) => {
+  const applying = req.params.demoAction === 'apply-demo';
   if (!req.is('application/json')) return res.status(415).json({ error: 'json_required' });
   if (process.env.RESOLVR_DEMO_PREVIEW !== '1') {
     return res.status(503).json({ message: 'Demo preview is disabled on this server.' });
@@ -154,13 +155,16 @@ app.post('/api/remediation/:request_id/preview-rescan', async (req, res) => {
     const approved = review.approval_record?.approved_changes || [];
     const changes = review.changes.filter((change) => approved.includes(change.finding_id));
     if (review.approval_status !== 'approved' || changes.length !== 1) {
-      return res.status(409).json({ message: 'Approve one proposed fix before rescanning the demo.' });
+      return res.status(409).json({ message: 'Approve one proposed fix before using this demo action.' });
     }
     const row = scanById.get(proposal.scan_id);
     const before = JSON.parse(row.evidence);
     const [change] = changes;
     const finding = before.findings.find((item) => item.finding_id === change.finding_id);
     if (!finding) return res.status(409).json({ error: 'finding_not_found' });
+    if (applying) {
+      return res.json(applyDemoPatch(row.url, finding.page_url, change));
+    }
     const after = await rescanDemo(row.url, finding.page_url, change);
     const matchingRule = (item) => item.rule_id === finding.rule_id &&
       new URL(item.page_url).pathname === new URL(finding.page_url).pathname;
@@ -173,8 +177,12 @@ app.post('/api/remediation/:request_id/preview-rescan', async (req, res) => {
       failedPages: after.failedPages,
       timedOut: after.timedOut,
     });
-  } catch (error) {
-    console.error(error.message);
+  } catch {
+    if (applying) {
+      console.error('Demo patch application failed.');
+      return res.status(422).json({ message: 'Could not apply the approved patch. Verify that the demo source still contains exactly one copy of the original snippet.' });
+    }
+    console.error('Patched demo preview rescan failed.');
     res.status(422).json({ message: 'Could not rescan the patched demo. Check that the proposed snippet matches the bundled demo source exactly once.' });
   } finally {
     running = false;

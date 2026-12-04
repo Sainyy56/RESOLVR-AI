@@ -8,20 +8,61 @@
   <script src="dashboard.js" defer></script>
 </head>
 <body>
+  <header class="masthead">
+    <a href="./">RESOLVR-AI</a>
+    <nav aria-label="Dashboard sections"><a href="#scan">Scan</a><a href="#findings-heading">Findings</a></nav>
+  </header>
   <main>
-    <h1>RESOLVR-AI Audit Dashboard</h1>
-    <form id="scan">
-      <label for="url">Approved page URL</label>
-      <div class="controls">
-        <input id="url" type="url" required>
-        <button>Start scan</button>
-      </div>
-    </form>
-    <p id="status" role="status"></p>
+    <div class="intro">
+      <h1>Accessibility <em>audit</em></h1>
+      <p>Scan an approved site, review accessibility findings, and verify fixes.</p>
+    </div>
+    <div class="audit-workspace">
+      <form id="scan">
+        <label for="url">Approved page URL</label>
+        <div class="controls">
+          <input id="url" type="url" required>
+          <button type="submit">Start scan</button>
+          <button type="button" id="use-demo-url">Use demo URL</button>
+        </div>
+        <p id="status" role="status"></p>
+      </form>
+      <section class="scan-panel">
+        <div id="workflow">
+          <h2>How it works</h2>
+          <ol>
+            <li>Scan an approved website.</li>
+            <li>Review a finding and its proposed fix.</li>
+            <li>Preview the approved fix, apply it, and rescan.</li>
+          </ol>
+        </div>
+        <div id="overview" hidden>
+          <h2>Scan overview</h2>
+          <dl class="scan-metrics">
+            <div><dt>Issue types</dt><dd id="rule-count"></dd></div>
+            <div><dt>Affected locations</dt><dd id="location-count"></dd></div>
+            <div><dt>Scan status</dt><dd id="scan-state"></dd></div>
+          </dl>
+          <div id="scan-comparison"></div>
+        </div>
+      </section>
+    </div>
+    <section id="scan-history" aria-labelledby="scan-history-heading" hidden>
+      <h2 id="scan-history-heading">Recent scans</h2>
+      <ul id="recent-scans" role="list"></ul>
+    </section>
     <section aria-labelledby="findings-heading">
       <h2 id="findings-heading">Findings</h2>
-      <ul id="findings"></ul>
+      <div id="finding-filters" class="finding-filters" hidden>
+        <label>Search findings <input id="finding-query" type="search" placeholder="Rule, page, or element"></label>
+        <label class="fix-filter"><input id="fix-available" type="checkbox"> Fix available</label>
+      </div>
+      <p id="filter-result" role="status">Run a scan to see findings here.</p>
+      <ul id="findings" role="list"></ul>
     </section>
   </main>
+  <footer class="audit-marginalia">
+    <p class="audit-footnote">Run a fresh scan to verify saved fixes.</p>
+  </footer>
 </body>
 </html>

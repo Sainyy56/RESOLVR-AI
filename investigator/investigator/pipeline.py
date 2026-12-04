@@ -4,7 +4,7 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from hashlib import sha256
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -23,6 +23,7 @@ class Investigation(BaseModel):
     reference: str | None
     node: AxeNode
     analysis: Analysis | None
+    provider: Literal["gemini", "model", "curated", "unavailable"] = "unavailable"
     needs_review: bool = False
     wcag_references: tuple[str, ...] = ()
 
@@ -33,6 +34,7 @@ def investigate(
     scope: str,
     analyzer: Analyzer | None = None,
     max_model_calls: int = 10,
+    analyzer_provider: Literal["gemini", "model"] = "model",
 ) -> Iterator[Investigation]:
     """Yield one result per node. Scope identifies the page within a project."""
     if not scope.strip() or not 0 <= max_model_calls <= 100:
@@ -44,7 +46,9 @@ def investigate(
         for node in violation.nodes:
             identity = json.dumps([scope, violation.id, node.target], separators=(",", ":"))
             analysis = None
+            provider = "unavailable"
             if guidance:
+                provider = "curated"
                 analysis = Analysis(root_cause=guidance.root_cause, suggested_fix=guidance.suggested_fix)
                 if analyzer is not None and remaining:
                     remaining -= 1
@@ -58,6 +62,7 @@ def investigate(
                     })
                     try:
                         analysis = Analysis.model_validate(analyzer(evidence))
+                        provider = analyzer_provider
                     except Exception as error:
                         logger.warning(
                             "Analyzer failed for rule %s (%s). Using curated guidance.",
@@ -71,6 +76,7 @@ def investigate(
                 reference=guidance.reference if guidance else None,
                 node=node,
                 analysis=analysis,
+                provider=provider,
                 wcag_references=guidance.wcag_references if guidance else (),
                 needs_review=(guidance is None or len(node.target) != 1
                               or not isinstance(node.target[0], str)),

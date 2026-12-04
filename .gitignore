@@ -34,3 +34,10 @@ backend/package-lock.json
 backend/.env.local
 backend/.env.*.local
 backend/prisma/schema.prisma.original
+# Scanner TypeScript build output
+scanner/dist/
+
+# Python generated caches
+__pycache__/
+**/__pycache__/
+*.py[cod]

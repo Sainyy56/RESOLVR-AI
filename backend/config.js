@@ -1,4 +1,4 @@
-/* Configuration management for AccessPath AI Backend (Node.js + Express).
+/* Configuration management for RESOLVR-AI Backend (Node.js + Express).
 
 Reads settings from .env file and provides defaults appropriate
 for development and production environments.
@@ -7,7 +7,7 @@ for development and production environments.
 require('dotenv').config();
 
 // Application settings
-const APP_NAME = process.env.APP_NAME || 'AccessPath AI Backend';
+const APP_NAME = process.env.APP_NAME || 'RESOLVR-AI Backend';
 const APP_VERSION = process.env.APP_VERSION || '0.1.0';
 const DEBUG = process.env.DEBUG || false;
 const ENVIRONMENT = process.env.ENVIRONMENT || 'development';

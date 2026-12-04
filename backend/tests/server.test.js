@@ -1,4 +1,4 @@
-/* Tests for AccessPath AI Backend Server (Node.js + Express).
+/* Tests for RESOLVR-AI Backend Server (Node.js + Express).
 
 Covers the main application instance, health check endpoint,
 error handling, and basic configuration loading.
@@ -6,7 +6,7 @@ error handling, and basic configuration loading.
 
 jest.mock('../audit', () => ({
   audit: jest.fn(async () => ({
-    findings: [{ finding_id: 'finding-id', rule_id: 'button-name' }],
+    findings: [{ finding_id: 'finding-id', rule_id: 'button-name', remediation: {} }],
     failedPages: 0,
     timedOut: false,
   })),
@@ -17,7 +17,7 @@ const request = require('supertest');
 
 const client = request.agent(app);
 
-describe('AccessPath AI Backend Server', () => {
+describe('RESOLVR-AI Backend Server', () => {
   describe('Health Endpoint', () => {
     it('should return healthy status', async () => {
       const response = await client.get('/health').expect(200);
@@ -29,7 +29,7 @@ describe('AccessPath AI Backend Server', () => {
 
     it('should include service name', async () => {
       const response = await client.get('/health').expect(200);
-      expect(response.body.service).toBe('AccessPath AI Backend');
+      expect(response.body.service).toBe('RESOLVR-AI Backend');
     });
 
     it('should include version', async () => {
@@ -86,6 +86,35 @@ describe('AccessPath AI Backend Server', () => {
     await client.post('/api/scans').send({
       website_url: 'http://127.0.0.1:8001/index.html',
     }).expect(400);
+  });
+
+  it('blocks a rejected source patch and redacts unexpected preview errors', async () => {
+    const previewSetting = process.env.RESOLVR_DEMO_PREVIEW;
+    process.env.RESOLVR_DEMO_PREVIEW = '1';
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const upstream = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ request_id: 'redaction-test' }) })
+      .mockResolvedValueOnce({
+        ok: true, json: async () => ({ approval_status: 'rejected', changes: [] }),
+      })
+      .mockRejectedValueOnce(new Error('synthetic-sensitive-value'));
+    try {
+      const { body } = await client.post('/api/scans').send({
+        website_url: 'http://127.0.0.1:8000/index.html',
+      }).expect(201);
+      await client.post('/api/scans/' + body.scanId + '/proposals')
+        .send({ finding_id: 'finding-id' }).expect(200);
+      await client.post('/api/remediation/redaction-test/apply-demo').send({}).expect(409);
+      const response = await client.post('/api/remediation/redaction-test/preview-rescan')
+        .send({}).expect(422);
+      expect(response.text).not.toContain('synthetic-sensitive-value');
+      expect(log.mock.calls).toEqual([['Patched demo preview rescan failed.']]);
+    } finally {
+      upstream.mockRestore();
+      log.mockRestore();
+      if (previewSetting === undefined) delete process.env.RESOLVR_DEMO_PREVIEW;
+      else process.env.RESOLVR_DEMO_PREVIEW = previewSetting;
+    }
   });
 
   describe('Rate Limiting', () => {

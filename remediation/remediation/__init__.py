@@ -1,5 +1,5 @@
 """
-Remediation module for AccessPath AI.
+Remediation module for RESOLVR-AI.
 
 This module provides code fix generation and verification for
 accessibility issues.

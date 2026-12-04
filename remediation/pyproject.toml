@@ -1,7 +1,7 @@
 [project]
 name = "accesspath-remediation"
 version = "0.1.0"
-description = "Remediation and verification module for AccessPath AI"
+description = "Remediation and verification module for RESOLVR-AI"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

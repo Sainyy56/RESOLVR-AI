@@ -1,6 +1,6 @@
-# AccessPath AI - Remediation Module
+# RESOLVR-AI - Remediation Module
 
-AI-powered accessibility remediation and verification service for the AccessPath AI platform.
+AI-powered accessibility remediation and verification service for the RESOLVR-AI platform.
 
 ## Overview
 
@@ -348,4 +348,4 @@ curl -X POST http://localhost:8000/verify/{request_id} \
 
 ## License
 
-Part of AccessPath AI platform.
+Part of RESOLVR-AI platform.
