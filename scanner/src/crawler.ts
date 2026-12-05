@@ -92,7 +92,7 @@ async function scanPageSafe(
     if (!["http:", "https:"].includes(target.protocol)) {
       throw new Error("Only HTTP and HTTPS URLs can be scanned");
     }
-    navigation = await restrictNavigation(context, new URL(scopeRoot), options.scopePath, timeout);
+    navigation = await restrictNavigation(context, new URL(scopeRoot), options.scopePath, timeout, options.offlineAssets);
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         expired = true;
@@ -185,7 +185,7 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
   const excludePatterns = options.excludePatterns;
 
   const deadline = performance.now() + totalTimeout;
-  const { browser, context } = await createScanBrowser(Math.min(totalTimeout, 30_000));
+  const { browser, context } = await createScanBrowser(Math.min(totalTimeout, 30_000), Boolean(options.offlineAssets));
 
   const visited = new Set<string>();
   const queue = [{ url: normalizeUrl(baseUrl), depth: 0 }];
@@ -265,7 +265,7 @@ export async function crawlAndScan(options: CrawlOptions): Promise<CrawlResult> 
  */
 export async function scanSingleUrl(options: ScanOptions): Promise<PageScanResult> {
   validateLimit("timeout", options.timeout ?? 30_000, 1, 2_147_483_647);
-  const { browser, context } = await createScanBrowser();
+  const { browser, context } = await createScanBrowser(undefined, Boolean(options.offlineAssets));
 
   try {
     return (await scanPageSafe(context, options)).scan;

@@ -10,7 +10,9 @@ async function verify() {
     await page.getByLabel('Approved page URL').fill(site + '/index.html');
     await page.getByRole('button', { name: 'Start scan' }).click();
 
-    const finding = page.getByRole('listitem').filter({ hasText: 'button-name' })
+    const group = page.getByRole('listitem').filter({ hasText: 'button-name' });
+    await group.locator(':scope > details > summary').click();
+    const finding = group.locator('section[data-fix-available]')
       .filter({ hasText: '/index.html · ["#campus-search"]' });
     const proposalResponse = page.waitForResponse((response) =>
       response.request().method() === 'POST' && response.url().endsWith('/proposals'),
@@ -27,9 +29,9 @@ async function verify() {
     await finding.getByRole('button', { name: 'Approve proposal' }).click();
     await finding.getByRole('button', { name: 'Rescan patched demo' }).click();
     const status = finding.getByRole('status');
-    await status.filter({ hasText: /Rescan complete|Partial rescan|Rescan failed/ })
+    await status.filter({ hasText: /Preview check complete|Preview check incomplete|Rescan failed/ })
       .waitFor({ timeout: 95000 });
-    assert.match(await status.innerText(), /Rescan complete.*button-name.*1 before, 0 after.*6 preview pages/);
+    assert.match(await status.innerText(), /Preview check complete.*button-name.*1 before the fix to 0 after it.*6 preview pages/s);
     console.log(await status.innerText());
   } finally {
     await browser.close();

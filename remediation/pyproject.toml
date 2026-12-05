@@ -2,7 +2,7 @@
 name = "accesspath-remediation"
 version = "0.1.0"
 description = "Remediation and verification module for RESOLVR-AI"
-readme = "README.md"
+readme = "Readme.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.100.0",

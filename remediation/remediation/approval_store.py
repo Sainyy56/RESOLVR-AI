@@ -1,12 +1,9 @@
-"""
-Approval storage and management for remediation requests.
+"""SQLite-backed remediation proposals and approval decisions."""
 
-This module provides in-memory storage for approval decisions,
-allowing developers to approve or reject proposed code changes.
-"""
-
+import os
+import sqlite3
 from datetime import datetime, UTC
-from typing import Optional, Dict, List
+from typing import Optional, List
 from .models import (
     ApprovalDecision,
     ApprovalRecord,
@@ -16,24 +13,30 @@ from .models import (
 
 
 class ApprovalStore:
-    """
-    In-memory store for approval decisions.
-
-    This is a simple implementation for Milestone 6 Phase 1.
-    In production, this would be backed by a database.
-    """
-
-    def __init__(self):
-        self._approvals: Dict[str, ApprovalRecord] = {}
-        self._responses: Dict[str, RemediationResponse] = {}
+    def __init__(self, path: str = ":memory:"):
+        # Each write is one atomic statement. TestClient can call the API
+        # from different threads, including across consecutive requests.
+        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._db.execute("""
+            CREATE TABLE IF NOT EXISTS remediation (
+                request_id TEXT PRIMARY KEY,
+                response TEXT NOT NULL,
+                approval TEXT,
+                decision TEXT
+            )
+        """)
 
     def store_response(self, request_id: str, response: RemediationResponse) -> None:
-        """Store a remediation response for later approval."""
-        self._responses[request_id] = response
+        self._db.execute("""
+            INSERT INTO remediation (request_id, response) VALUES (?, ?)
+            ON CONFLICT(request_id) DO UPDATE SET response = excluded.response
+        """, (request_id, response.model_dump_json()))
 
     def get_response(self, request_id: str) -> Optional[RemediationResponse]:
-        """Get a stored remediation response."""
-        return self._responses.get(request_id)
+        row = self._db.execute(
+            "SELECT response FROM remediation WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        return RemediationResponse.model_validate_json(row[0]) if row else None
 
     def record_approval(
         self,
@@ -62,7 +65,7 @@ class ApprovalStore:
         Returns:
             The created ApprovalRecord
         """
-        response = self._responses.get(request_id)
+        response = self.get_response(request_id)
         if not response:
             raise ValueError(f"No response found for request_id: {request_id}")
 
@@ -89,39 +92,44 @@ class ApprovalStore:
             requires_rework=requires_rework,
         )
 
-        self._approvals[request_id] = record
+        self._db.execute(
+            "UPDATE remediation SET approval = ?, decision = ? WHERE request_id = ?",
+            (record.model_dump_json(), record.decision.value, request_id),
+        )
         return record
 
     def get_approval(self, request_id: str) -> Optional[ApprovalRecord]:
         """Get an approval record by request ID."""
-        return self._approvals.get(request_id)
+        row = self._db.execute(
+            "SELECT approval FROM remediation WHERE request_id = ?", (request_id,)
+        ).fetchone()
+        return ApprovalRecord.model_validate_json(row[0]) if row and row[0] else None
 
     def get_pending_requests(self) -> List[str]:
-        """Get list of request IDs pending approval."""
-        pending = []
-        for request_id, response in self._responses.items():
-            if request_id not in self._approvals and response.requires_approval:
-                pending.append(request_id)
-        return pending
+        return [
+            rid for rid, response in self._db.execute(
+                "SELECT request_id, response FROM remediation WHERE approval IS NULL"
+            )
+            if RemediationResponse.model_validate_json(response).requires_approval
+        ]
+
+    def _requests_with_decision(self, decision: ApprovalDecision) -> List[str]:
+        return [rid for (rid,) in self._db.execute(
+            "SELECT request_id FROM remediation WHERE decision = ?", (decision.value,)
+        )]
 
     def get_approved_requests(self) -> List[str]:
-        """Get list of request IDs that have been approved."""
-        return [
-            rid for rid, rec in self._approvals.items()
-            if rec.decision == ApprovalDecision.APPROVED
-        ]
+        return self._requests_with_decision(ApprovalDecision.APPROVED)
 
     def get_rejected_requests(self) -> List[str]:
-        """Get list of request IDs that have been rejected."""
-        return [
-            rid for rid, rec in self._approvals.items()
-            if rec.decision == ApprovalDecision.REJECTED
-        ]
+        return self._requests_with_decision(ApprovalDecision.REJECTED)
 
     def mark_applied(self, request_id: str) -> None:
-        """Mark an approved request as having changes applied."""
-        if request_id in self._approvals:
-            self._approvals[request_id].applied = True
+        self._db.execute(
+            """UPDATE remediation SET approval = json_set(approval, '$.applied', json('true'))
+               WHERE request_id = ? AND approval IS NOT NULL""",
+            (request_id,),
+        )
 
     def get_changes_to_apply(self, request_id: str) -> List[CodeChange]:
         """
@@ -129,8 +137,8 @@ class ApprovalStore:
 
         Returns only the approved changes, not rejected ones.
         """
-        record = self._approvals.get(request_id)
-        response = self._responses.get(request_id)
+        record = self.get_approval(request_id)
+        response = self.get_response(request_id)
 
         if not record or not response:
             return []
@@ -151,8 +159,7 @@ class ApprovalStore:
 
     def clear_all(self) -> None:
         """Clear all stored approvals and responses (for testing)."""
-        self._approvals.clear()
-        self._responses.clear()
+        self._db.execute("DELETE FROM remediation")
 
 
 # Global instance (singleton pattern for simplicity)
@@ -163,7 +170,7 @@ def get_approval_store() -> ApprovalStore:
     """Get the global approval store instance."""
     global _store
     if _store is None:
-        _store = ApprovalStore()
+        _store = ApprovalStore(os.getenv("REMEDIATION_DB_PATH", ":memory:"))
     return _store
 
 
@@ -171,5 +178,5 @@ def reset_approval_store() -> None:
     """Reset the global approval store (for testing)."""
     global _store
     if _store is not None:
-        _store.clear_all()
+        _store._db.close()
     _store = ApprovalStore()

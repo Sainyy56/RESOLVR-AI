@@ -104,15 +104,15 @@ Express loads the current directory's `.env` first and falls back to the reposit
 | Settings | Purpose |
 | --- | --- |
 | `RESOLVR_SCAN_ORIGIN` | Required for scanning. Exactly one allowed HTTP(S) origin. |
-| `PORT`, `APP_NAME`, `APP_VERSION`, `ENVIRONMENT` | Express port and display metadata. Express binds to loopback. |
+| `PORT`, `APP_NAME`, `APP_VERSION`, `ENVIRONMENT` | Express port and display metadata. Express binds to loopback in development. |
 | `RESOLVR_PYTHON`, `INVESTIGATOR_TIMEOUT_MS` | Python interpreter and subprocess deadline. Code defaults are `python3` and 30,000 ms. |
 | `REMEDIATION_SERVICE_URL`, `SERVICE_TIMEOUT_MS` | FastAPI base URL and HTTP timeout, 30,000 ms by default. Set the base URL explicitly because the legacy default uses port 8000. |
 | `RESOLVR_DB_PATH` | Optional SQLite path. Defaults to in-memory; use an absolute path on persistent storage for deployments. |
 | `RESOLVR_DEMO_PREVIEW` | Enables bundled static demo preview and source writing when set to `1`. |
 | `AI_PROVIDER`, `AI_MODEL`, `GEMINI_API_KEY`, `AI_MAX_CALLS` | Default provider is `none`. Gemini requires an optional SDK install and authorized account configuration. The bridge defaults to three analyzer attempts per scan and accepts 0–100. |
-| `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `CORS_ORIGINS_ARRAY` | API rate limit and single CORS origin in the current Express implementation. The bundled dashboard uses same-origin requests. |
+| `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `CORS_ORIGINS_ARRAY` | API rate limit and optional development CORS origins. The bundled dashboard uses same-origin requests. |
 
-The template lists active settings. `DATABASE_URL`, `INVESTIGATOR_SERVICE_URL`, `SCANNER_SERVICE_URL`, `DEBUG`, and `CORS_ORIGINS` appear in legacy configuration exports. The running dashboard uses SQLite, an in-process Scanner, and a local Python subprocess. PostgreSQL and separate Scanner or Investigator services are unnecessary.
+The template lists active settings. `DATABASE_URL`, `INVESTIGATOR_SERVICE_URL`, `SCANNER_SERVICE_URL`, `DEBUG` appear in legacy configuration exports. The running dashboard uses SQLite, an in-process Scanner, and a local Python subprocess. PostgreSQL and separate Scanner or Investigator services are unnecessary.
 
 ## Start the services
 
@@ -200,11 +200,10 @@ npm --prefix backend test -- --runInBand
 npm --prefix scanner run build
 PYTHONPATH="$PWD/investigator:$PWD/remediation" AI_PROVIDER=none \
   .venv/bin/python -B -m pytest --import-mode=importlib -q \
-  investigator/tests remediation/tests tests/test_live_scanner.py \
-  -k "not dashboard_approved_demo_preview"
+  investigator/tests remediation/tests tests/test_live_scanner.py
 ```
 
-Clean-checkout validation at `36e1aec` passed the npm installs, Scanner build, Chromium installation, 12 backend tests, and 277 Python and live Scanner tests. Four provider tests were skipped because optional SDKs were absent. The command excludes one browser test whose locators and preview text predate the current dashboard. The browser workflow passed when those assertions were updated in the disposable validation copy.
+The [production smoke test](docs/deployment.md#docker-smoke-test) checks the containerized Scan → Investigate → Resolve → Verify workflow.
 
 Use the explicit `PYTHONPATH` above so test collection imports the nested packages and their bundled WCAG data.
 
@@ -212,40 +211,13 @@ The live tests exercise Chromium, seeded CampusConnect findings, approval gates,
 
 ## Production deployment
 
-**Status: local setup verified. Complete hosted deployment pending.** The recommended first deployment is a private pilot on a Docker-capable Linux VM, running one instance of each service. This gives control over Chromium's Linux dependencies and sandbox, long-running processes, storage, and service networking.
-
-| Platform | Assessment |
-| --- | --- |
-| Vercel Services / Functions | Services can route independently built Express and FastAPI components under one domain. Container runtimes are an option to evaluate. The current loopback listener, background scan jobs, local Python and Chromium runtime, and mutable state require changes before using function-style hosting. [Services guide](https://vercel.com/kb/guide/vercel-services) · [Function runtime limits](https://vercel.com/docs/functions/limitations) |
-| Render | A Docker web service plus private FastAPI service is a possible port after adding external binding, private routing and browser dependencies. Plan for persistent state and a separate demo target. [Web services](https://render.com/docs/web-services) |
-| Railway | A similar Docker deployment is possible after adapting listeners and internal URLs. Use a volume for SQLite and address application-level persistence. [Volumes](https://docs.railway.com/reference/volumes) |
-| Docker on a VM | Recommended for a controlled pilot. The existing container fixture verifies Scanner isolation only. A full deployment needs its own images and startup configuration. [Playwright Docker requirements](https://playwright.dev/docs/docker) |
-
-### Deployment blueprint
-
-These are the target build and start commands for deployment configuration work. Their hosted execution is unverified.
-
-| Service | Root and build | Startup and connection |
-| --- | --- | --- |
-| Express + Scanner + Investigator | Repository root. Install Node 22.13+ and Python 3.11+. Run `npm --prefix backend ci`, `npm --prefix scanner ci`, `npm --prefix scanner run build`, `(cd scanner && npx playwright install --with-deps chromium)`, and `python3 -m venv /opt/resolvr-venv && /opt/resolvr-venv/bin/pip install ./investigator`. | `node backend/server.js`. In separate containers, add configurable non-loopback binding first. Set `PORT=8080`, `RESOLVR_PYTHON=/opt/resolvr-venv/bin/python`, `RESOLVR_DB_PATH=/data/resolvr.sqlite`, `REMEDIATION_SERVICE_URL=http://remediation:8001`, `AI_PROVIDER=none`, and the explicitly approved target in `RESOLVR_SCAN_ORIGIN`. Mount `/data` persistently. |
-| FastAPI | Repository root. Install with `python -m pip install ./remediation uvicorn` in its private service environment. | `python -m uvicorn remediation.app:app --host 0.0.0.0 --port 8001` on a private container network. Run a single worker until state is durable. |
-| CampusConnect | Serve `demo-website/` as static files using an internal service or the same filesystem as Express for a private demo. | For a private smoke test, `python -m http.server 8000 --bind 0.0.0.0 --directory demo-website`. Set the approved origin to the address reachable by Chromium. An apply-and-rescan demo requires both services to see the same disposable writable copy. |
-
-Before public deployment:
-
-1. Add reproducible Docker build and orchestration files, a pinned compatible browser/runtime pair, non-root execution with Chromium sandbox support, and explicit bind addresses. Keep the Python bridge and its interpreter with Express.
-2. Put the dashboard and API behind authenticated HTTPS access. Keep FastAPI internal and restrict browser network access to explicitly authorized targets and necessary resources. Keep demo writes disabled by default.
-3. Persist proposals and approvals across restarts, and introduce a durable job queue before horizontal scaling. Currently each backend process accepts one scan at a time, and rebooting during a scan marks it failed.
-4. Move any future general-purpose source writes and repository verification to isolated, disposable workers with restricted permissions. Put limits on build and test execution and keep application secrets out of those workers.
-5. Test the deployed image's browser startup, service discovery, disk persistence and a complete approved demo run. Verify failure handling on service restart and incomplete scans. Smoke-test from the exact deployed environment before publishing.
-
-The backend currently requests a crawl of at most six pages with a 60-second budget, then uses a separate Python timeout. FastAPI requests have their own timeout. The preview route waits for its scan inside the HTTP request, so the proxy needs enough headroom or the preview must become an asynchronous job. The dashboard's local demo shortcut uses loopback URLs and would require host-aware configuration for a remote deployment.
+The [deployment guide](docs/deployment.md) covers the Docker image, Render Blueprint, required secrets, persistent disk, hosted CampusConnect, and the production smoke test. The Render deployment uses one Docker web service with loopback-only FastAPI. Vercel Services can route the frameworks, but this workflow also needs a durable scan runner, installed Chromium, and persistent review and demo files. See the guide for the hosting assessment.
 
 ## Security and limitations
 
-- Scan sites you own or have permission to test. The configured origin, scanner navigation and request controls, and crawl budget limit the local workflow. A production browser worker also needs network-level isolation.
-- Keep approval explicit. FastAPI approval state lives in memory, and browser history can outlive backend records. SQLite persists evidence and proposal links when configured.
-- Use disposable demo source for writes. The patch must match the original snippet exactly once, and the rollback copy is temporary. FastAPI's generic isolated apply uses temporary files. It is not a Git worktree integration.
+- Scan sites you own or have permission to test. The configured origin, scanner navigation and request controls, and crawl budget limit the local workflow. The hosted Scanner receives only the packaged CampusConnect assets and blocks other browser requests.
+- Hosted proposals, approvals, evidence, and proposal links persist in SQLite. Approval stays explicit. Browser history can outlive backend records if the database is reset.
+- Hosted application requires the original snippet to match exactly once and stores a rollback copy on the persistent disk. FastAPI also has a generic isolated apply endpoint that creates temporary fragments.
 - FastAPI verification can run repository build/test commands. Keep it private and restrict it to trusted repositories with limited permissions.
 - Keep `.env`, provider keys, local databases, and browser evidence out of version control. Do not send sensitive page evidence to a provider. Optional Gemini support has mocked coverage, while hosted access remains unverified.
 - Automated findings and a clean rescan cover the tested pages and rules. Manual accessibility review remains necessary.
@@ -260,10 +232,10 @@ The backend currently requests a crawl of at most six pages with a 60-second bud
 | Scan URL rejected | Match scheme, host and port to `RESOLVR_SCAN_ORIGIN`. `localhost` and `127.0.0.1` are distinct origins. |
 | Proposal service unavailable | Open the FastAPI docs and verify `REMEDIATION_SERVICE_URL` uses port 8001 locally. |
 | Patch fails to match | Rescan the actual demo source, then review a fresh proposal. Browser-rendered markup can differ from the saved HTML. |
-| Saved result or approval is missing | Check SQLite path and process restarts. FastAPI review records are in memory. |
+| Saved result or approval is missing | Check the SQLite paths and persistent disk. Development defaults to in-memory stores. |
 
 ## Roadmap and contributions
 
-Planned production work includes durable review and job state, authenticated deployment, reproducible containers for all services, and isolated patch previews for projects beyond CampusConnect.
+Planned work includes a durable job queue and isolated patch previews for projects beyond CampusConnect.
 
 Git history credits **Sainy Verma** with Scanner and Investigator work, the dashboard integration and demo verification. It credits **adityaghate66-sketch** with remediation work including approval/application tests and build/test verification. See the merged [Scanner and Investigator PR #13](https://github.com/Sainyy56/RESOLVR-AI/pull/13), [Remediation PR #15](https://github.com/Sainyy56/RESOLVR-AI/pull/15), and [Dashboard integration PR #16](https://github.com/Sainyy56/RESOLVR-AI/pull/16).

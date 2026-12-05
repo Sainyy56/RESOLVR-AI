@@ -67,6 +67,12 @@ app = FastAPI(
 )
 
 
+@app.get("/health", include_in_schema=False)
+async def health():
+    get_approval_store()
+    return {"status": "healthy"}
+
+
 class ValidationError(Exception):
     """Custom exception for validation errors."""
     def __init__(self, message: str, field: Optional[str] = None):

@@ -4,6 +4,8 @@ export type AxeResult = AxeResults;
 
 export interface ScanOptions {
   url: string;
+  /** Trusted packaged assets only. Missing requests are blocked without network access. */
+  offlineAssets?: ReadonlyMap<string, { body: string; contentType: string }>;
   timeout?: number;
   scopePath?: string;
   readySelector?: string;
