@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  background: #f3f6fb;
+  color: #182741;
+  line-height: 1.55;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #194e91; }
+
+header, main, footer {
+  width: min(72rem, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
+header, nav, .header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+header { gap: .75rem 1.25rem; padding-block: 1rem; }
+.brand { font-size: 1.2rem; font-weight: 800; }
+nav { flex: 1 1 30rem; }
+nav a, header button {
+  border-radius: .45rem;
+  padding: .45rem .65rem;
+  font: inherit;
+}
+
+nav a { text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+nav a[aria-current="page"] {
+  background: #dde9fa;
+  font-weight: 700;
+}
+
+header button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  background: #fff;
+  border: 1px solid #9baec8;
+  color: inherit;
+}
+
+main {
+  padding: clamp(1rem, 3vw, 2.5rem);
+  background: #fff;
+  border: 1px solid #d5dfed;
+  border-radius: 1rem;
+}
+main h1 { margin-top: 0; line-height: 1.12; }
+main p { max-width: 62ch; }
+
+.welcome {
+  padding: clamp(1.25rem, 5vw, 3.5rem);
+  border-radius: .75rem;
+  background: #142d51;
+  color: #fff;
+}
+
+.welcome h1 { font-size: clamp(1.85rem, 5vw, 3rem); }
+.shortcut {
+  display: inline-block;
+  padding: .65rem .9rem;
+  border-radius: .4rem;
+  background: #dceaff;
+  color: #142d51;
+  font-weight: 700;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+
+.cards article {
+  padding: 1rem;
+  border: 1px solid #d5dfed;
+  border-radius: .65rem;
+  background: #f3f6fb;
+}
+.cards h3, .cards p { margin: 0; }
+.cards p { margin-top: .45rem; }
+
+main input {
+  display: block;
+  width: min(100%, 22rem);
+  margin-bottom: 1rem;
+  padding: .5rem;
+  font: inherit;
+}
+
+footer { padding-block: 1.5rem; color: #435777; }
+:focus-visible {
+  outline: 3px solid #185bd0;
+  outline-offset: 3px;
+}
+.welcome :focus-visible { outline-color: #fff; }
