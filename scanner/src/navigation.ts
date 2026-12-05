@@ -1,4 +1,5 @@
 import type { BrowserContext, Route } from "playwright";
+import type { ScanOptions } from "./types.js";
 
 export function approvedNavigation(url: URL, origin: string, prefix: string): boolean {
   if (!["http:", "https:"].includes(url.protocol) || url.origin !== origin ||
@@ -17,6 +18,7 @@ export function approvedNavigation(url: URL, origin: string, prefix: string): bo
 
 export async function restrictNavigation(
   context: BrowserContext, start: URL, pathPrefix: string | undefined, timeout: number,
+  offlineAssets?: ScanOptions["offlineAssets"],
 ): Promise<{ blocked: () => string | undefined; dispose: () => Promise<void> }> {
   const prefix = (pathPrefix ?? "/").replace(/\/+$/, "") || "/";
   if (!prefix.startsWith("/") || /[?#%\\\\]/.test(prefix)) {
@@ -34,6 +36,21 @@ export async function restrictNavigation(
         !approvedNavigation(new URL(request.url()), start.origin, isDocument ? prefix : "/")) {
       if (isDocument) blocked = "Navigation blocked by approved origin, path, or method";
       await route.abort();
+      return;
+    }
+
+    if (offlineAssets) {
+      const asset = offlineAssets.get(request.url());
+      if (!asset) {
+        await route.abort();
+        return;
+      }
+      await route.fulfill({
+        ...asset,
+        headers: {
+          "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; form-action 'none'",
+        },
+      });
       return;
     }
 

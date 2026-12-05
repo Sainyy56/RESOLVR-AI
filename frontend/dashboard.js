@@ -192,11 +192,14 @@ const findingTitles = new Map([
 const previousScans = new Map();
 const comparison = document.querySelector('#scan-comparison');
 const scanUrlInput = document.querySelector('#url');
-document.querySelector('#use-demo-url').addEventListener('click', () => {
-  scanUrlInput.value = location.port === '18080'
-    ? 'http://127.0.0.1:18000/index.html'
-    : 'http://127.0.0.1:8000/index.html';
-  scanUrlInput.focus();
+document.querySelector('#use-demo-url').addEventListener('click', async () => {
+  try {
+    const config = await json('/api/config');
+    scanUrlInput.value = config.demoUrl;
+    scanUrlInput.focus();
+  } catch (error) {
+    status.textContent = error.message;
+  }
 });
 
 const workflow = document.querySelector('#workflow');

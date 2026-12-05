@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: resolvr-ai
+    runtime: docker
+    plan: standard
+    numInstances: 1
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    disk:
+      name: resolvr-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: RESOLVR_REVIEW_PASSWORD
+        generateValue: true
+      - key: RESOLVR_DEMO_PREVIEW
+        value: "1"
+      - key: AI_PROVIDER
+        value: none
+      - key: ENVIRONMENT
+        value: production

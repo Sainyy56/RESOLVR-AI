@@ -3,7 +3,8 @@ import { chromium, type Browser, type BrowserContext, type Page } from "playwrig
 import type { AxeResult, ScanOptions } from "./types.js";
 
 export async function scanPage(page: Page, options: ScanOptions): Promise<AxeResult> {
-  await page.addScriptTag({ content: axe.source });
+  if (options.offlineAssets) await page.evaluate(axe.source);
+  else await page.addScriptTag({ content: axe.source });
   const axeOptions = options.axeOptions ?? {
     resultTypes: ["violations", "incomplete", "inapplicable"],
     runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
@@ -28,8 +29,22 @@ export async function scanPage(page: Page, options: ScanOptions): Promise<AxeRes
   }, axeOptions);
 }
 
-export async function createScanBrowser(timeout = 30_000): Promise<{ browser: Browser; context: BrowserContext }> {
-  const browser = await chromium.launch({ chromiumSandbox: true, timeout });
+export async function createScanBrowser(
+  timeout = 30_000, offline = false,
+): Promise<{ browser: Browser; context: BrowserContext }> {
+  // Hosted Chromium only evaluates trusted bundled files. All requests are
+  // fulfilled in memory or blocked. This also disables browser DNS resolution.
+  const browser = await chromium.launch({
+    chromiumSandbox: !offline,
+    env: offline ? Object.fromEntries(
+      ["HOME", "PATH", "LANG", "TMPDIR"]
+        .filter((key) => process.env[key] !== undefined)
+        .map((key) => [key, process.env[key]!]),
+    ) : undefined,
+    args: offline ? ["--host-resolver-rules=MAP * ~NOTFOUND", "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : [],
+    timeout,
+  });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: "block" });
     await context.routeWebSocket(/.*/, (socket) => socket.close());
