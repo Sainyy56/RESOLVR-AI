@@ -18,6 +18,12 @@ The deployment runs one Express web process, one private FastAPI process, and a 
 
 To check the Blueprint with the Render CLI before deployment, run `render blueprints validate ./render.yaml`. The attached disk requires a single instance. A deploy or restart interrupts active scans, which the backend marks failed on startup. Submit them again after the service is healthy. Files under `/var/data` survive restarts and deploys. This includes both databases, the hosted demo files, and backups of applied changes. To roll back a reviewed HTML edit, restore its backup during maintenance. On later releases the startup script seeds missing demo files and keeps files already on disk, including any approved edits. To roll forward an existing demo file from a new image, back up the deployed copy and reconcile the two versions during maintenance.
 
+## Free CampusConnect site
+
+In Render, choose **New → Blueprint**, connect the branch with the deployment files, and set **Blueprint Path** to `render.free.yaml`. Review the resources before deploying. This Blueprint publishes the six CampusConnect pages as a free Static Site. Open the resulting Render URL at its root.
+
+Use the local Docker workflow below for the dashboard and scanner. The full Docker workflow lost its connection during local tests under Render's Free web service CPU and memory limits, and Free services lack persistent disks. [Render Free limits](https://render.com/docs/free)
+
 ## Docker smoke test
 
 Use a fresh volume so the intentional accessibility fixtures are present.
