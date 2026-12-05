@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: campusconnect-demo
+    runtime: static
+    buildCommand: "true"
+    staticPublishPath: ./demo-website
